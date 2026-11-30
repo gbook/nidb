@@ -74,7 +74,6 @@
 [ftpdir] = /home/nidb/ftp
 [importdir] = /home/nidb/dicomimport
 [incomingdir] = /home/nidb/dicomincoming
-[incoming2dir] = /home/nidb/nondicomincoming
 [lockdir] = /home/nidb/programs/lock
 [logdir] = /home/nidb/programs/logs
 [mountdir] = /mount

@@ -3895,7 +3895,6 @@
 		if ((isset($GLOBALS['cfg']['exportdir'])) && ($GLOBALS['cfg']['exportdir'] != "")) { $exportdir = $GLOBALS['cfg']['exportdir']; } else { $exportdir = "/nidb/data/ftp"; }
 		if ((isset($GLOBALS['cfg']['groupanalysisdir'])) && ($GLOBALS['cfg']['groupanalysisdir'] != "")) { $groupanalysisdir = $GLOBALS['cfg']['groupanalysisdir']; } else { $groupanalysisdir = "/nidb/data/pipelinegroup"; }
 		if ((isset($GLOBALS['cfg']['importdir'])) && ($GLOBALS['cfg']['importdir'] != "")) { $importdir = $GLOBALS['cfg']['importdir']; } else { $importdir = "/nidb/data/import"; }
-		if ((isset($GLOBALS['cfg']['incoming2dir'])) && ($GLOBALS['cfg']['incoming2dir'] != "")) { $incoming2dir = $GLOBALS['cfg']['incoming2dir']; } else { $incoming2dir = "/nidb/data/dicomincoming2"; }
 		if ((isset($GLOBALS['cfg']['incomingdir'])) && ($GLOBALS['cfg']['incomingdir'] != "")) { $incomingdir = $GLOBALS['cfg']['incomingdir']; } else { $incomingdir = "/nidb/data/dicomincoming"; }
 		if ((isset($GLOBALS['cfg']['lockdir'])) && ($GLOBALS['cfg']['lockdir'] != "")) { $lockdir = $GLOBALS['cfg']['lockdir']; } else { $lockdir = "/nidb/lock"; }
 		if ((isset($GLOBALS['cfg']['logdir'])) && ($GLOBALS['cfg']['logdir'] != "")) { $logdir = $GLOBALS['cfg']['logdir']; } else { $logdir = "/nidb/logs"; }
@@ -4560,12 +4559,6 @@
 							<td>All data received from the DICOM receiver is placed in the root of this directory. All non-DICOM data is stored in numbered sub-directories of this directory.</td>
 						</tr>
 						<tr>
-							<td class="right aligned tt">incoming2dir</td>
-							<td><input type="text" name="incoming2dir" value="<?=htmlspecialchars($incoming2dir ?? '')?>"></td>
-							<td class="center aligned"><? if (file_exists($GLOBALS['cfg']['incoming2dir'] ?? '')) { ?><i class="large green check circle icon"></i><? } else { ?><i class="large red exclamation circle icon"></i><? } ?></td>
-							<td>Unused</td>
-						</tr>
-						<tr>
 							<td class="right aligned tt">packageimportdir</td>
 							<td><input type="text" name="packageimportdir" value="<?=htmlspecialchars($packageimportdir ?? '')?>"></td>
 							<td class="center aligned"><? if (file_exists($GLOBALS['cfg']['packageimportdir'] ?? '')) { ?><i class="large green check circle icon"></i><? } else { ?><i class="large red exclamation circle icon"></i><? } ?></td>
@@ -4769,7 +4762,6 @@
 		if ($exportdir == "") { $exportdir = "/nidb/data/ftp"; }
 		if ($groupanalysisdir == "") { $groupanalysisdir = "/nidb/data/pipelinegroup"; }
 		if ($importdir == "") { $importdir = "/nidb/data/import"; }
-		if ($incoming2dir == "") { $incoming2dir = "/nidb/data/dicomincoming2"; }
 		if ($incomingdir == "") { $incomingdir = "/nidb/data/dicomincoming"; }
 		if ($lockdir == "") { $lockdir = "/nidb/lock"; }
 		if ($logdir == "") { $logdir = "/nidb/logs"; }
@@ -4930,7 +4922,6 @@
 [exportdir] = $exportdir
 [groupanalysisdir] = $groupanalysisdir
 [importdir] = $importdir
-[incoming2dir] = $incoming2dir
 [incomingdir] = $incomingdir
 [lockdir] = $lockdir
 [logdir] = $logdir

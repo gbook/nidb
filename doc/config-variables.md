@@ -13,10 +13,10 @@ Reference count of every configuration variable against the PHP and C++ code bas
 
 | Metric | Value |
 |---|---:|
-| Config variables defined in writer | 106 |
-| Total references | 743 (PHP 466 / C++ 277) |
+| Config variables defined in writer | 105 |
+| Total references | 741 (PHP 464 / C++ 277) |
 | Used in both PHP and C++ | 62 |
-| PHP-only | 44 |
+| PHP-only | 43 |
 | C++-only | 0 |
 | Unused in both trees | 0 |
 
@@ -80,7 +80,6 @@ Sorted alphabetically. Scope: **both** = used in PHP and C++; **php** = PHP only
 | `hideerrors` | 4 | 0 | php |  |
 | `importchunksize` | 1 | 2 | both |  |
 | `importdir` | 2 | 0 | php |  |
-| `incoming2dir` | 2 | 0 | php |  |
 | `incomingdir` | 9 | 8 | both |  |
 | `ispublic` | 4 | 0 | php |  |
 | `localftphostname` | 2 | 0 | php |  |

@@ -206,7 +206,6 @@
 	$c['exportdir'] = GetVariable("exportdir");
 	$c['importdir'] = GetVariable("importdir");
 	$c['incomingdir'] = GetVariable("incomingdir");
-	$c['incoming2dir'] = GetVariable("incoming2dir");
 	$c['packageimportdir'] = GetVariable("packageimportdir");
 	$c['problemdir'] = GetVariable("problemdir");
 	$c['downloaddir'] = GetVariable("downloaddir");
