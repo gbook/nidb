@@ -23,6 +23,9 @@
 #include "archiveio.h"
 #include "imageio.h"
 #include "squirrel.h"
+#include <thread>
+#include <mutex>
+#include <condition_variable>
 
 
 /* ---------------------------------------------------------- */
@@ -3505,8 +3508,51 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
 
     /* the squirrel object should be complete, so write it out */
     sqrl.SetWriteLog(false);
+
+    /* squirrel.Write() can take hours for large packages. It runs on this (main)
+       thread because squirrel's SQLite connection belongs to the thread that
+       created it. A monitor thread polls squirrel's thread-safe GetLogBuffer() and
+       GetProgress() and writes them to the module log while Write() runs, so
+       progress is visible during the export. The monitor only writes to the log
+       file (no SQL); n->Log() is not thread-safe, but this thread is blocked in
+       Write() and does not log until the monitor has been joined. */
+    std::mutex monitorMutex;
+    std::condition_variable monitorCV;
+    bool monitorStop = false;
+    int numSeriesTotal = seriesids.size();
+    int numSeriesPrepared = 0;
+    QStringList writeLog; /* everything squirrel logged during Write(), for the returned msg */
+
+    /* append new squirrel log text to the module log, counting series as they are prepared */
+    auto flushSquirrelLog = [&]() {
+        QString buf = sqrl.GetLogBuffer();
+        if (buf.trimmed().isEmpty())
+            return;
+        numSeriesPrepared += buf.count("Preparing series [");
+        writeLog << buf.trimmed();
+        n->Log(QString("squirrel: [series %1 of %2] [compression %3%]\n%4").arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0).arg(buf.trimmed()), __FUNCTION__);
+    };
+
+    std::thread monitor([&]() {
+        std::unique_lock<std::mutex> lock(monitorMutex);
+        while (!monitorCV.wait_for(lock, std::chrono::seconds(15), [&]{ return monitorStop; }))
+            flushSquirrelLog();
+    });
+
+    n->Log(QString("%1() - calling squirrel.Write() for [%2] series").arg(__FUNCTION__).arg(numSeriesTotal));
     sqrl.Write();
-    msgs << n->Log(QString("%1() - squirrel.write() returned [\n" + sqrl.GetLogBuffer() + "\n]").arg(__FUNCTION__));
+
+    /* stop the monitor and flush anything logged since its last poll */
+    {
+        std::lock_guard<std::mutex> lock(monitorMutex);
+        monitorStop = true;
+    }
+    monitorCV.notify_one();
+    monitor.join();
+    flushSquirrelLog();
+
+    msgs << n->Log(QString("%1() - squirrel.Write() finished [series %2 of %3] [compression %4%]").arg(__FUNCTION__).arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0));
+    msgs << writeLog.join("\n");
 
     if (FileDirectoryExists(localTempDir))
         if (SafeDeletePath(localTempDir, n->cfg["tmpdir"], m))
