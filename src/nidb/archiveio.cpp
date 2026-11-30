@@ -26,6 +26,11 @@
 #include <thread>
 #include <mutex>
 #include <condition_variable>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 
 
 /* ---------------------------------------------------------- */
@@ -3515,7 +3520,14 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
        GetProgress() and writes them to the module log while Write() runs, so
        progress is visible during the export. The monitor only writes to the log
        file (no SQL); n->Log() is not thread-safe, but this thread is blocked in
-       Write() and does not log until the monitor has been joined. */
+       Write() and does not log until the monitor has been joined.
+
+       Some failures are only reported on stderr (squirrel's internal SQL errors via
+       qDebug(), Qt warnings, bit7z messages), which never reach squirrel's log
+       buffer. For the duration of Write(), the process's stderr (fd 2) is
+       redirected to a temp file, and the monitor copies new stderr text into the
+       module log on each poll. A file is used rather than a pipe so a burst of
+       stderr output can never block the writer waiting for the monitor to read. */
     std::mutex monitorMutex;
     std::condition_variable monitorCV;
     bool monitorStop = false;
@@ -3523,14 +3535,45 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
     int numSeriesPrepared = 0;
     QStringList writeLog; /* everything squirrel logged during Write(), for the returned msg */
 
-    /* append new squirrel log text to the module log, counting series as they are prepared */
+    /* redirect stderr to a temp file */
+    QString stderrPath = QString("%1/squirrel-stderr-%2.log").arg(n->cfg["tmpdir"]).arg(GenerateRandomString(20));
+    int savedStderr = -1;
+    fflush(stderr);
+    int stderrFd = open(stderrPath.toLocal8Bit().constData(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0600);
+    if (stderrFd >= 0) {
+        savedStderr = dup(STDERR_FILENO);
+        if ((savedStderr < 0) || (dup2(stderrFd, STDERR_FILENO) < 0)) {
+            n->Log(QString("%1() - unable to redirect stderr [%2], squirrel stderr will not be captured").arg(__FUNCTION__).arg(strerror(errno)));
+            if (savedStderr >= 0) {
+                close(savedStderr);
+                savedStderr = -1;
+            }
+        }
+        close(stderrFd);
+    }
+    else
+        n->Log(QString("%1() - unable to create stderr capture file [%2] [%3], squirrel stderr will not be captured").arg(__FUNCTION__).arg(stderrPath).arg(strerror(errno)));
+
+    QFile stderrFile(stderrPath);
+    if (savedStderr >= 0)
+        stderrFile.open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+
+    /* append new squirrel log and stderr text to the module log, counting series as they are prepared */
     auto flushSquirrelLog = [&]() {
-        QString buf = sqrl.GetLogBuffer();
-        if (buf.trimmed().isEmpty())
-            return;
-        numSeriesPrepared += buf.count("Preparing series [");
-        writeLog << buf.trimmed();
-        n->Log(QString("squirrel: [series %1 of %2] [compression %3%]\n%4").arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0).arg(buf.trimmed()), __FUNCTION__);
+        QString buf = sqrl.GetLogBuffer().trimmed();
+        QString err;
+        if (stderrFile.isOpen())
+            err = QString::fromLocal8Bit(stderrFile.readAll()).trimmed(); /* reads from the last position to the current end of file */
+
+        if (!buf.isEmpty()) {
+            numSeriesPrepared += buf.count("Preparing series [");
+            writeLog << buf;
+            n->Log(QString("squirrel: [series %1 of %2] [compression %3%]\n%4").arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0).arg(buf), __FUNCTION__);
+        }
+        if (!err.isEmpty()) {
+            writeLog << "stderr: " + err;
+            n->Log(QString("squirrel stderr:\n%1").arg(err), __FUNCTION__);
+        }
     };
 
     std::thread monitor([&]() {
@@ -3542,14 +3585,24 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
     n->Log(QString("%1() - calling squirrel.Write() for [%2] series").arg(__FUNCTION__).arg(numSeriesTotal));
     sqrl.Write();
 
-    /* stop the monitor and flush anything logged since its last poll */
+    /* stop the monitor */
     {
         std::lock_guard<std::mutex> lock(monitorMutex);
         monitorStop = true;
     }
     monitorCV.notify_one();
     monitor.join();
+
+    /* restore stderr, then flush anything logged since the monitor's last poll */
+    if (savedStderr >= 0) {
+        fflush(stderr);
+        dup2(savedStderr, STDERR_FILENO);
+        close(savedStderr);
+    }
     flushSquirrelLog();
+    if (stderrFile.isOpen())
+        stderrFile.close();
+    QFile::remove(stderrPath);
 
     msgs << n->Log(QString("%1() - squirrel.Write() finished [series %2 of %3] [compression %4%]").arg(__FUNCTION__).arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0));
     msgs << writeLog.join("\n");
