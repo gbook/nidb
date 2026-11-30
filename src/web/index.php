@@ -102,6 +102,7 @@
 
 	/* total series across all <modality>_series tables. information_schema instead of SHOW TABLES (can't be prepared on all MariaDB versions, and its result column name is fragile) */
 	$totalseries = 0;
+	$seriestables = array(); /* existing <modality>_series tables, used below to validate a study's modality before querying its series table */
 	$sqlstring = "select table_name 'tablename' from information_schema.tables where table_schema = database() and table_name like '%\_series'";
 	$result = MySQLiQuery($sqlstring, __FILE__, __LINE__);
 	while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
@@ -111,8 +112,9 @@
 			continue;
 		if (in_array($m[1], array('audit', 'upload', 'package', 'deprecated'), true))
 			continue;
+		$seriestables[] = $tablename;
 
-		$result2 = MySQLiQuery("select count(*) 'count' from `$tablename`", __FILE__, __LINE__);
+		$result2 =MySQLiQuery("select count(*) 'count' from `$tablename`", __FILE__, __LINE__);
 		$row2 = ($result2) ? mysqli_fetch_array($result2, MYSQLI_ASSOC) : null;
 		$totalseries += (int)($row2['count'] ?? 0);
 	}
@@ -202,11 +204,11 @@
 					$project_costcenter = $row['project_costcenter'] ?? '';
 
 					if (GetPerm($perms, 'viewdata', $projectid)) {
-						/* series count, and check that series numbers are consecutive starting at 1. An unrecognized modality (no valid series table) still lists the study, with '-' */
+						/* series count, and check that series numbers are consecutive starting at 1. An unrecognized modality (no existing series table) still lists the study, with '-'. The table must be checked against the existing list: on PHP 8.1+ preparing against a missing table throws instead of returning false */
 						$seriescount = '-';
-						$missingseries = array();
+						$ranges = array();
 						$seriestable = GetSeriesTableName($modality);
-						if ($seriestable != '') {
+						if ($seriestable != '' && in_array($seriestable, $seriestables, true)) {
 							$sqlstringA = "select series_num from `$seriestable` where study_id = ?";
 							$stmtA = mysqli_prepare($GLOBALS['linki'], $sqlstringA);
 							if ($stmtA) {
@@ -220,33 +222,24 @@
 										if (is_numeric($rowA['series_num'] ?? null))
 											$seriesnums[(int)$rowA['series_num']] = true;
 									}
-									/* any number between 1 and the highest series number that isn't present */
-									if (count($seriesnums) > 0) {
-										$maxseries = max(array_keys($seriesnums));
-										for ($i = 1; $i <= $maxseries; $i++) {
-											if (!isset($seriesnums[$i]))
-												$missingseries[] = $i;
-										}
+									/* gaps between 1 and the highest series number, summarized as ranges (3,5,9-12). Built from the gaps between existing numbers rather than walking 1..max, so a huge series number can't exhaust memory/time */
+									$nums = array_keys($seriesnums);
+									sort($nums);
+									$prev = 0;
+									foreach ($nums as $n) {
+										if ($n < 1)
+											continue;
+										if ($n > $prev + 1)
+											$ranges[] = ($n - 1 == $prev + 1) ? (string)($prev + 1) : ($prev + 1) . "-" . ($n - 1);
+										$prev = $n;
 									}
 								}
 								mysqli_stmt_close($stmtA);
 							}
 						}
 
-						/* summarize missing series as ranges (3,5,9-12) */
 						$seriestooltip = '';
-						if (count($missingseries) > 0) {
-							$ranges = array();
-							$start = $prev = $missingseries[0];
-							foreach (array_slice($missingseries, 1) as $n) {
-								if ($n == $prev + 1) {
-									$prev = $n;
-									continue;
-								}
-								$ranges[] = ($start == $prev) ? "$start" : "$start-$prev";
-								$start = $prev = $n;
-							}
-							$ranges[] = ($start == $prev) ? "$start" : "$start-$prev";
+						if (count($ranges) > 0) {
 							$seriestooltip = "Total of $seriescount series - Missing series " . implode(',', $ranges);
 						}
 						?>
