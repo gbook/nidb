@@ -24,6 +24,7 @@
 #include <QProcess>
 #include <QTemporaryFile>
 #include <QRegularExpression>
+#include <QSet>
 #include "moduleMaintenance.h"
 
 
@@ -97,12 +98,21 @@ int moduleMaintenance::Run() {
         n->Log(QString("Error while cleaning logdir [%1]. Cleaned %2 files and %3 bytes. Message [%4].").arg(n->cfg["logdir"]).arg(numFiles).arg(numBytes).arg(m));
     }
 
-    /* ----- database backup ----- */
+    /* ----- database backup -----
+       a blank cfg[backupdir] means database dumps are not configured on this site. Treat that as disabled rather
+       than as an error, so the log isn't kept on every run */
+    if (n->cfg["backupdir"].trimmed() == "") {
+        n->Log("cfg[backupdir] is blank. Database dumps are disabled; skipping the database dump and SQL dump cleanup.");
+        n->Log("Leaving the maintenance module");
+        return keepLog;
+    }
+
     m.clear();
     QString sqlFilename;
     qint64 size(0);
     bool skipped(false);
-    if (DumpSQLDatabase(sqlFilename, size, skipped, m)) {
+    bool dumpOK = DumpSQLDatabase(sqlFilename, size, skipped, m);
+    if (dumpOK) {
         if (skipped) {
             n->Log(QString("Database dump for today already exists [%1] - %2 bytes. Skipping dump.").arg(sqlFilename).arg(size));
         }
@@ -116,11 +126,17 @@ int moduleMaintenance::Run() {
         n->Log(QString("Error dumping database [%1] - %2 bytes. Message [%3]").arg(sqlFilename).arg(size).arg(m));
     }
 
-    /* ----- delete SQL dumps in cfg[backupdir] older than 14 days ----- */
+    /* ----- delete SQL dumps in cfg[backupdir] older than 14 days, always keeping the 3 newest completed dumps -----
+       if today's dump failed, skip the cleanup entirely so a run of failed dumps never removes the last good ones */
+    if (!dumpOK) {
+        n->Log("Skipping cleanup of old SQL dumps because the database dump failed");
+        n->Log("Leaving the maintenance module");
+        return keepLog;
+    }
     m.clear();
     numFiles = 0;
     numBytes = 0;
-    if (CleanOldSQLDumps(14, numFiles, numBytes, m)) {
+    if (CleanOldSQLDumps(14, 3, numFiles, numBytes, m)) {
         n->Log(QString("Cleaned old SQL dumps from backupdir [%1]. Deleted %2 files and %3 bytes.").arg(n->cfg["backupdir"]).arg(numFiles).arg(numBytes));
     }
     else {
@@ -225,13 +241,17 @@ bool moduleMaintenance::DumpSQLDatabase(QString &filename, qint64 &size, bool &s
     /* ----- run mysqldump | gzip -----
        --defaults-extra-file must be the first argument. --single-transaction gives a consistent snapshot of InnoDB
        tables without locking them, --quick streams rows instead of buffering whole tables in memory, --hex-blob
-       keeps binary columns intact, and --max-allowed-packet=1G allows rows larger than the small client default. mysqldump's stdout is piped directly into gzip, which writes the .partial file */
+       keeps binary columns intact, --max-allowed-packet=1G allows rows larger than the small client default, and
+       --default-character-set=utf8mb4 keeps 4-byte characters in utf8mb4 tables (the MariaDB client default is
+       3-byte utf8, which turns them into '?'). mysqldump's stdout is piped directly into gzip, which writes the
+       .partial file */
     QStringList dumpArgs;
     dumpArgs << QString("--defaults-extra-file=%1").arg(optFile.fileName())
              << "--single-transaction"
              << "--quick"
              << "--hex-blob"
              << "--max-allowed-packet=1G"
+             << "--default-character-set=utf8mb4"
              << "--triggers"
              << database;
 
@@ -258,18 +278,42 @@ bool moduleMaintenance::DumpSQLDatabase(QString &filename, qint64 &size, bool &s
         return false;
     }
 
-    /* a large database can take a long time to dump, so check in periodically so the module isn't considered dead */
+    /* a large database can take a long time to dump, so check in periodically so the module isn't considered dead.
+       Because checking in keeps the watchdog away, also enforce a maximum run time and honor the module being
+       disabled, otherwise a hung mysqldump (e.g. stuck on a metadata lock) would block the module forever */
+    const qint64 maxDumpSecs = 12*60*60; /* 12 hours */
     QDateTime startTime = QDateTime::currentDateTime();
-    while (!dump.waitForFinished(60000)) {
-        if (dump.state() == QProcess::NotRunning)
+    QString abortReason;
+    /* wait on mysqldump first, then on gzip (which exits once mysqldump closes the pipe and it has flushed the
+       remaining compressed data). waitForFinished() returns false immediately for an already-finished process, so
+       wait only on the one still running */
+    while (true) {
+        if (dump.state() != QProcess::NotRunning)
+            dump.waitForFinished(60000);
+        else if (gz.state() != QProcess::NotRunning)
+            gz.waitForFinished(60000);
+
+        if ((dump.state() == QProcess::NotRunning) && (gz.state() == QProcess::NotRunning))
             break;
+
         n->ModuleRunningCheckIn();
+        if (!n->ModuleCheckIfActive()) {
+            abortReason = "the module was disabled";
+            break;
+        }
+        if (startTime.secsTo(QDateTime::currentDateTime()) > maxDumpSecs) {
+            abortReason = QString("it exceeded the maximum run time of %1 hours").arg(maxDumpSecs/3600);
+            break;
+        }
     }
-    /* gzip exits once mysqldump closes the pipe; give it time to flush the remaining compressed data */
-    while (!gz.waitForFinished(60000)) {
-        if (gz.state() == QProcess::NotRunning)
-            break;
-        n->ModuleRunningCheckIn();
+    if (abortReason != "") {
+        dump.kill();
+        dump.waitForFinished(30000);
+        gz.kill();
+        gz.waitForFinished(30000);
+        QFile::remove(partialFilename);
+        m = QString("mysqldump | gzip was stopped after %1 seconds because %2").arg(startTime.secsTo(QDateTime::currentDateTime())).arg(abortReason);
+        return false;
     }
     QString dumpOutput = QString(dump.readAllStandardError()).trimmed();
     QString gzOutput = QString(gz.readAllStandardError()).trimmed();
@@ -321,13 +365,16 @@ bool moduleMaintenance::DumpSQLDatabase(QString &filename, qint64 &size, bool &s
  * @brief moduleMaintenance::CleanOldSQLDumps Delete SQL dumps in cfg[backupdir] older than X days. Only regular files
  * directly in backupdir (not in subdirectories) whose names end in .sql, .sql.gz, or .sql.gz.partial are considered,
  * so the archive backup copies stored in backupdir subdirectories are never touched. Symlinks are skipped.
+ * The keepNewest most recent completed dumps (.sql/.sql.gz, non-empty) are always kept regardless of age, so the
+ * last good backups survive even if new dumps stop being made. Leftover .sql.gz.partial files are never kept.
  * @param days Delete dumps last modified more than this many days ago
+ * @param keepNewest Always keep this many of the most recent completed dumps
  * @param numFiles [return] Number of files deleted
  * @param numBytes [return] Number of bytes deleted
  * @param m [return] Error message if unsuccessful
  * @return true if successful, false if the config is invalid or any file could not be deleted
  */
-bool moduleMaintenance::CleanOldSQLDumps(int days, qint64 &numFiles, qint64 &numBytes, QString &m) {
+bool moduleMaintenance::CleanOldSQLDumps(int days, int keepNewest, qint64 &numFiles, qint64 &numBytes, QString &m) {
 
     numFiles = 0;
     numBytes = 0;
@@ -345,11 +392,22 @@ bool moduleMaintenance::CleanOldSQLDumps(int days, qint64 &numFiles, qint64 &num
     QDir dir(backupDir);
     QStringList filters;
     filters << "*.sql" << "*.sql.gz" << "*.sql.gz.partial";
-    QFileInfoList files = dir.entryInfoList(filters, QDir::Files | QDir::NoSymLinks | QDir::Hidden, QDir::Name);
+    QFileInfoList files = dir.entryInfoList(filters, QDir::Files | QDir::NoSymLinks | QDir::Hidden, QDir::Time);
+
+    /* QDir::Time sorts newest first. Protect the keepNewest newest completed dumps */
+    QSet<QString> protectedFiles;
+    for (const QFileInfo &f : files) {
+        if (protectedFiles.size() >= keepNewest)
+            break;
+        if (!f.fileName().endsWith(".partial") && (f.size() > 0))
+            protectedFiles.insert(f.absoluteFilePath());
+    }
 
     QStringList errors;
     for (const QFileInfo &f : files) {
         if (f.lastModified() >= cutoffDate)
+            continue;
+        if (protectedFiles.contains(f.absoluteFilePath()))
             continue;
 
         qint64 fileSize = f.size();

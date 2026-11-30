@@ -279,8 +279,9 @@ int nidb::ModuleGetNumThreads() {
         numThreads = 1;
     }
     else if (module == "maintenance") {
-        if (cfg["modulemaintenancethreads"] == "") numThreads = 1;
-        else numThreads = cfg["modulemaintenancethreads"].toInt();
+        /* always single-threaded: parallel instances would run concurrent database dumps and directory cleanups.
+           cfg[modulemaintenancethreads] is ignored */
+        numThreads = 1;
     }
     else if (module == "cluster") {
         /* the node monitor checks all nodes in parallel itself, and runs every minute */
