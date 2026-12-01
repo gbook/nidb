@@ -172,7 +172,7 @@
 		<? NodeSparkGridScript(); ?>
 		<?
 		if ($nodeid > 0)
-			DisplayNodeDetail($nodeid, $range);
+			DisplayNodeDetail($nodeid, $range, $style);
 		else
 			DisplayNodeOverview($range, $metric, $scale, $style);
 	}
@@ -782,8 +782,9 @@
 	/* -------------------------------------------- */
 	/* ------- DisplayNodeDetail ------------------ */
 	/* -------------------------------------------- */
-	/* every metric for one node, one sparkline row per metric, grouped (load, CPU, memory, network, disk, processes) */
-	function DisplayNodeDetail($nodeid, $range) {
+	/* every metric for one node, one sparkline row per metric, grouped (load, CPU, memory, network, disk, processes).
+	   $style is line, area, or heat, shared with the overview through the URL */
+	function DisplayNodeDetail($nodeid, $range, $style) {
 		$ranges = NodeMonitorRanges();
 		$seconds = $ranges[$range]['seconds'];
 
@@ -880,6 +881,19 @@
 		<? } ?>
 
 		<div class="ui segment">
+			<div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap">
+				<div class="ui small buttons" id="nodeStyleButtons">
+					<? foreach (array('line' => 'Line', 'area' => 'Area', 'heat' => 'Heat strip') as $key => $label) { ?>
+						<button type="button" class="ui <?=($key == $style) ? 'primary' : 'basic'?> button" data-style="<?=$key?>"><?=$label?></button>
+					<? } ?>
+				</div>
+				<div id="nodeHeatLegend" style="display:none; align-items:center; gap:8px; font-size:0.85em; color:#52514e">
+					<span>Low</span>
+					<span id="nodeHeatBar" style="display:inline-block; width:160px; height:10px; border-radius:2px"></span>
+					<span>High</span>
+					<span>(red = number of cores for load and runnable, the total for memory and swap, 100% for percents, otherwise the group's largest value)</span>
+				</div>
+			</div>
 			<div class="sparkgrid" id="nodeDetailGrid"></div>
 			<div class="ui small grey text" style="margin-top: 10px">
 				<?=($bucket > 60) ? "Each point is the average of " . round($bucket / 60) . " minutes of samples. " : "One sample per minute. "?>Rows in the same group share a scale. Dashed lines are the number of cores (load, runnable) and the total (memory, swap). Hover to see past values; drag across a row to zoom in, double-click to zoom out. Gaps are times the node didn't answer.
@@ -893,6 +907,8 @@
 				const d = <?=NodeJSON($chartData)?>;
 				const cur = <?=NodeJSON($cur)?>;
 				const bucket = <?=(int)$bucket?>;
+				let style = <?=NodeJSON($style)?>;
+				document.getElementById('nodeHeatBar').style.background = NodeSpark.heatCSS;
 				const F = NodeSpark.fmt;
 				const max = NodeSpark.max;
 				const coresFmt = function(c) { return c.toFixed(0) + ' cores'; };
@@ -902,7 +918,12 @@
 				const row = function(label, key, fmt, top, extra) {
 					return Object.assign({ label: label, values: d[key], fmt: fmt, current: cur[key], yTop: top }, extra || {});
 				};
-				const loadRef = { ref: d.cores, refFmt: coresFmt, currentRef: cur.cores };
+				/* levelTop is the value drawn as red in the area and heat styles: the core count for load and runnable
+				   (>= cores is a saturated node) and the total for memory and swap. Other rows use their yTop */
+				const cores = max(d.cores) || cur.cores || 0;
+				const memTotal = max(d.memtotal) || cur.memtotal || 0;
+				const swapTotal = max(d.swaptotal) || cur.swaptotal || 0;
+				const loadRef = { ref: d.cores, refFmt: coresFmt, currentRef: cur.cores, levelTop: cores };
 				const loadTop = Math.max(1, max(d.load1, d.load1max, d.load5, d.load15, d.cores) * 1.05);
 				const memTop = Math.max(1, max(d.memused, d.memcache, d.memtotal) * 1.05);
 				const swapTop = Math.max(1, max(d.swapused, d.swaptotal) * 1.05);
@@ -922,9 +943,9 @@
 					row('Steal', 'cpusteal', F.pct, 100),
 					{ group: 'Memory' },
 					row('Used %', 'mempct', F.pct, 100),
-					row('Used', 'memused', F.mem, memTop, { ref: d.memtotal, refFmt: totalFmt, currentRef: cur.memtotal }),
-					row('Cache', 'memcache', F.mem, memTop),
-					row('Swap used', 'swapused', F.mem, swapTop, { ref: d.swaptotal, refFmt: totalFmt, currentRef: cur.swaptotal }),
+					row('Used', 'memused', F.mem, memTop, { ref: d.memtotal, refFmt: totalFmt, currentRef: cur.memtotal, levelTop: memTotal }),
+					row('Cache', 'memcache', F.mem, memTop, { levelTop: memTotal }),
+					row('Swap used', 'swapused', F.mem, swapTop, { ref: d.swaptotal, refFmt: totalFmt, currentRef: cur.swaptotal, levelTop: swapTotal }),
 					{ group: 'Network' },
 					row('Received (RX)', 'netrx', F.rate, netTop),
 					row('Sent (TX)', 'nettx', F.rate, netTop),
@@ -936,7 +957,36 @@
 					row('D state', 'procsblocked', F.num, Math.max(1, max(d.procsblocked) * 1.05), { sub: 'threads blocked on I/O' }),
 					row('Total', 'procstotal', F.int, Math.max(1, max(d.procstotal) * 1.05))
 				);
-				NodeSpark.build(document.getElementById('nodeDetailGrid'), t, rows, 'Metric');
+				const gridEl = document.getElementById('nodeDetailGrid');
+				function render() {
+					NodeSpark.build(gridEl, t, rows, 'Metric', { style: style });
+					document.getElementById('nodeHeatLegend').style.display = (style == 'line') ? 'none' : 'flex';
+				}
+
+				/* keep the style in the page URL and the range/back links, so a reload, range change, or going back to the
+				   overview keeps it */
+				function remember() {
+					const set = function(href) {
+						const u = new URL(href, location.href);
+						u.searchParams.set('style', style);
+						return u.toString();
+					};
+					history.replaceState(null, '', set(location.href));
+					document.querySelectorAll('a.noderangelink').forEach(function(a) { a.href = set(a.href); });
+				}
+
+				document.querySelectorAll('#nodeStyleButtons button').forEach(function(b) {
+					b.addEventListener('click', function() {
+						style = b.getAttribute('data-style');
+						document.querySelectorAll('#nodeStyleButtons button').forEach(function(o) {
+							o.classList.toggle('primary', o === b);
+							o.classList.toggle('basic', o !== b);
+						});
+						remember();
+						render();
+					});
+				});
+				render();
 
 				/* the same data as a table (newest first), so every value can be read without hovering. Built the first time
 				   it's opened. Text is set with textContent */
