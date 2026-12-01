@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost
--- Generation Time: Nov 30, 2026 at 03:36 PM
+-- Generation Time: Dec 01, 2026 at 03:18 PM
 -- Server version: 10.5.29-MariaDB
 -- PHP Version: 8.3.33
 
@@ -563,6 +563,7 @@ CREATE TABLE `cluster_node_samples` (
   `num_cores` smallint(6) DEFAULT NULL,
   `procs_running` int(11) DEFAULT NULL,
   `procs_total` int(11) DEFAULT NULL,
+  `procs_blocked` int(11) DEFAULT NULL,
   `cpu_busy_pct` float DEFAULT NULL,
   `cpu_user_pct` float DEFAULT NULL,
   `cpu_system_pct` float DEFAULT NULL,
