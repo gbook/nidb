@@ -50,7 +50,7 @@ private:
     struct nodeSample {
         double load1 = NAN, load5 = NAN, load15 = NAN;
         int numCores = -1;
-        int procsRunning = -1, procsTotal = -1;
+        int procsRunning = -1, procsTotal = -1, procsBlocked = -1;
         double cpuBusy = NAN, cpuUser = NAN, cpuSystem = NAN, cpuIOWait = NAN, cpuSteal = NAN;
         qint64 memTotalMB = -1, memUsedMB = -1, memCacheMB = -1, swapTotalMB = -1, swapUsedMB = -1;
         double netRx = NAN, netTx = NAN, diskRead = NAN, diskWrite = NAN;

@@ -30,6 +30,7 @@
 static const QString remoteCommand =
     "echo ==loadavg==; cat /proc/loadavg; "
     "echo ==cpu==; grep '^cpu ' /proc/stat; "
+    "echo ==procs==; grep '^procs_' /proc/stat; "
     "echo ==meminfo==; grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SwapTotal|SwapFree):' /proc/meminfo; "
     "echo ==cores==; grep -c '^processor' /proc/cpuinfo; "
     "echo ==uptime==; cat /proc/uptime; "
@@ -303,6 +304,16 @@ bool moduleCluster::ParseOutput(const QString &output, qint64 epochMS, QJsonObje
     counters["cpu_steal"] = c[7];
     counters["cpu_total"] = c[0] + c[1] + c[2] + c[3] + c[4] + c[5] + c[6] + c[7];
 
+    /* procs: "procs_running 3" and "procs_blocked 1". procs_blocked is the number of tasks in uninterruptible sleep
+       (D state) waiting for I/O, the same as the 'b' column of vmstat. Optional, so a node without it still answers */
+    for (const QString &line : sections["procs"]) {
+        QStringList f = line.split(' ', Qt::SkipEmptyParts);
+        bool okb;
+        int v = f.value(1).toInt(&okb);
+        if ((f.value(0) == "procs_blocked") && okb && (v >= 0))
+            counters["procs_blocked"] = v;
+    }
+
     /* meminfo, in kB */
     QHash<QString, double> mem;
     for (const QString &line : sections["meminfo"]) {
@@ -385,6 +396,7 @@ void moduleCluster::ComputeSample(const QJsonObject &cur, const QJsonObject &pre
     s.numCores = cur["cores"].toInt(-1);
     s.procsRunning = cur["procs_running"].toInt(-1);
     s.procsTotal = cur["procs_total"].toInt(-1);
+    s.procsBlocked = cur["procs_blocked"].toInt(-1);
     s.uptimeSec = cur.contains("uptime") ? (qint64)cur["uptime"].toDouble() : -1;
 
     double memTotal = cur["mem_total_kb"].toDouble();
@@ -452,7 +464,7 @@ bool moduleCluster::SaveSample(const clusterNode &node, const QDateTime &sampleT
     bool ok = true;
     QSqlQuery q;
     /* insert ignore, so a second run in the same minute doesn't add another sample */
-    q.prepare("insert ignore into cluster_node_samples (clusternode_id, sample_time, load1, load5, load15, num_cores, procs_running, procs_total, cpu_busy_pct, cpu_user_pct, cpu_system_pct, cpu_iowait_pct, cpu_steal_pct, mem_total_mb, mem_used_mb, mem_cache_mb, swap_total_mb, swap_used_mb, net_rx_bps, net_tx_bps, disk_read_bps, disk_write_bps, uptime_sec) values (:id, :time, :load1, :load5, :load15, :cores, :procsrunning, :procstotal, :cpubusy, :cpuuser, :cpusystem, :cpuiowait, :cpusteal, :memtotal, :memused, :memcache, :swaptotal, :swapused, :netrx, :nettx, :diskread, :diskwrite, :uptime)");
+    q.prepare("insert ignore into cluster_node_samples (clusternode_id, sample_time, load1, load5, load15, num_cores, procs_running, procs_total, procs_blocked, cpu_busy_pct, cpu_user_pct, cpu_system_pct, cpu_iowait_pct, cpu_steal_pct, mem_total_mb, mem_used_mb, mem_cache_mb, swap_total_mb, swap_used_mb, net_rx_bps, net_tx_bps, disk_read_bps, disk_write_bps, uptime_sec) values (:id, :time, :load1, :load5, :load15, :cores, :procsrunning, :procstotal, :procsblocked, :cpubusy, :cpuuser, :cpusystem, :cpuiowait, :cpusteal, :memtotal, :memused, :memcache, :swaptotal, :swapused, :netrx, :nettx, :diskread, :diskwrite, :uptime)");
     q.bindValue(":id", node.id);
     /* bound as a local time string. A QDateTime is converted to UTC by the Qt MySQL driver, but sample_time is compared
        to now() (local) everywhere else */
@@ -463,6 +475,7 @@ bool moduleCluster::SaveSample(const clusterNode &node, const QDateTime &sampleT
     q.bindValue(":cores", num(s.numCores));
     q.bindValue(":procsrunning", num(s.procsRunning));
     q.bindValue(":procstotal", num(s.procsTotal));
+    q.bindValue(":procsblocked", num(s.procsBlocked));
     q.bindValue(":cpubusy", dbl(s.cpuBusy));
     q.bindValue(":cpuuser", dbl(s.cpuUser));
     q.bindValue(":cpusystem", dbl(s.cpuSystem));

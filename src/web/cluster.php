@@ -196,17 +196,21 @@
 	/* ------- NodeOverviewMetrics ---------------- */
 	/* -------------------------------------------- */
 	/* the metrics that can be selected in the node overview. 'sql' is the aggregate for GetNodeSamples, 'col' is the
-	   cluster_node_samples column for the latest value, and 'kind' picks the formatting and y scale (load, pct, rate) */
+	   cluster_node_samples column for the latest value, 'kind' picks the formatting and y scale (load, pct, rate, count),
+	   and 'cores' marks metrics compared to the number of cores (dashed reference line, and red at >= cores) */
 	function NodeOverviewMetrics() {
 		return array(
-			'load1'     => array('button' => 'Load 1m',   'label' => 'Load (1 min)',     'sql' => 'avg(load1)',          'col' => 'load1',          'kind' => 'load'),
-			'load5'     => array('button' => 'Load 5m',   'label' => 'Load (5 min)',     'sql' => 'avg(load5)',          'col' => 'load5',          'kind' => 'load'),
-			'load15'    => array('button' => 'Load 15m',  'label' => 'Load (15 min)',    'sql' => 'avg(load15)',         'col' => 'load15',         'kind' => 'load'),
-			'mem'       => array('button' => 'Mem % used', 'label' => 'Memory used',     'sql' => 'avg(100 * mem_used_mb / nullif(mem_total_mb, 0))', 'col' => '', 'kind' => 'pct'),
-			'netrx'     => array('button' => 'Net RX',    'label' => 'Network received', 'sql' => 'avg(net_rx_bps)',     'col' => 'net_rx_bps',     'kind' => 'rate'),
-			'nettx'     => array('button' => 'Net TX',    'label' => 'Network sent',     'sql' => 'avg(net_tx_bps)',     'col' => 'net_tx_bps',     'kind' => 'rate'),
-			'diskread'  => array('button' => 'Disk read', 'label' => 'Disk read',        'sql' => 'avg(disk_read_bps)',  'col' => 'disk_read_bps',  'kind' => 'rate'),
-			'diskwrite' => array('button' => 'Disk write', 'label' => 'Disk write',      'sql' => 'avg(disk_write_bps)', 'col' => 'disk_write_bps', 'kind' => 'rate')
+			'load1'     => array('button' => 'Load 1m',   'label' => 'Load (1 min)',     'sql' => 'avg(load1)',          'col' => 'load1',          'kind' => 'load', 'cores' => true),
+			'load5'     => array('button' => 'Load 5m',   'label' => 'Load (5 min)',     'sql' => 'avg(load5)',          'col' => 'load5',          'kind' => 'load', 'cores' => true),
+			'load15'    => array('button' => 'Load 15m',  'label' => 'Load (15 min)',    'sql' => 'avg(load15)',         'col' => 'load15',         'kind' => 'load', 'cores' => true),
+			'cpu'       => array('button' => 'CPU %',     'label' => 'CPU busy',         'sql' => 'avg(cpu_busy_pct)',   'col' => 'cpu_busy_pct',   'kind' => 'pct',  'cores' => false),
+			'procsrun'  => array('button' => 'Runnable',  'label' => 'Runnable threads (R)', 'sql' => 'avg(procs_running)', 'col' => 'procs_running', 'kind' => 'count', 'cores' => true),
+			'procsblocked' => array('button' => 'D-state', 'label' => 'Blocked on I/O (D state)', 'sql' => 'avg(procs_blocked)', 'col' => 'procs_blocked', 'kind' => 'count', 'cores' => false),
+			'mem'       => array('button' => 'Mem % used', 'label' => 'Memory used',     'sql' => 'avg(100 * mem_used_mb / nullif(mem_total_mb, 0))', 'col' => '', 'kind' => 'pct', 'cores' => false),
+			'netrx'     => array('button' => 'Net RX',    'label' => 'Network received', 'sql' => 'avg(net_rx_bps)',     'col' => 'net_rx_bps',     'kind' => 'rate', 'cores' => false),
+			'nettx'     => array('button' => 'Net TX',    'label' => 'Network sent',     'sql' => 'avg(net_tx_bps)',     'col' => 'net_tx_bps',     'kind' => 'rate', 'cores' => false),
+			'diskread'  => array('button' => 'Disk read', 'label' => 'Disk read',        'sql' => 'avg(disk_read_bps)',  'col' => 'disk_read_bps',  'kind' => 'rate', 'cores' => false),
+			'diskwrite' => array('button' => 'Disk write', 'label' => 'Disk write',      'sql' => 'avg(disk_write_bps)', 'col' => 'disk_write_bps', 'kind' => 'rate', 'cores' => false)
 		);
 	}
 
@@ -624,7 +628,7 @@
 		}
 
 		$metricinfo = array();
-		foreach ($metrics as $key => $m) $metricinfo[$key] = array('label' => $m['label'], 'kind' => $m['kind']);
+		foreach ($metrics as $key => $m) $metricinfo[$key] = array('label' => $m['label'], 'kind' => $m['kind'], 'cores' => $m['cores']);
 		?>
 		<div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap">
 			<div class="ui small buttons" id="nodeMetricButtons">
@@ -650,7 +654,7 @@
 		</div>
 		<div class="sparkgrid" id="nodeOverviewGrid"></div>
 		<div class="ui small grey text" style="margin-top: 10px">
-			Values are averaged over <?=($bucket >= 3600) ? round($bucket/3600, 1) . " hour" : round($bucket/60) . " minute"?> intervals. Hover to see past values; drag across a row to zoom in, double-click to zoom out. For load, the dashed line is the number of cores. Gaps are times the node didn't answer. Click a node to see all of its metrics.
+			Values are averaged over <?=($bucket >= 3600) ? round($bucket/3600, 1) . " hour" : round($bucket/60) . " minute"?> intervals. Hover to see past values; drag across a row to zoom in, double-click to zoom out. For load and runnable threads, the dashed line is the number of cores. Gaps are times the node didn't answer. Click a node to see all of its metrics.
 		</div>
 		<script>
 			$(document).ready(function(){
@@ -666,19 +670,20 @@
 
 				function render() {
 					const kind = d.metrics[metric].kind;
-					const fmtv = (kind == 'load') ? F.num : ((kind == 'pct') ? F.pct : F.rate);
-					/* top of each row's y scale: 100% for percents, otherwise the largest value (or the cores, for load), with
-					   a floor so a nearly idle node doesn't fill its row with noise */
-					const floor = (kind == 'load') ? 1 : 1024;
+					const usesCores = d.metrics[metric].cores;
+					const fmtv = ((kind == 'load') || (kind == 'count')) ? F.num : ((kind == 'pct') ? F.pct : F.rate);
+					/* top of each row's y scale: 100% for percents, otherwise the largest value (or the cores, for load and
+					   runnable), with a floor so a nearly idle node doesn't fill its row with noise */
+					const floor = ((kind == 'load') || (kind == 'count')) ? 1 : 1024;
 					const topOf = function(n) {
 						if (kind == 'pct') return 100;
-						return Math.max(floor, NodeSpark.max(n.series[metric], (kind == 'load') ? n.series.cores : null) * 1.05);
+						return Math.max(floor, NodeSpark.max(n.series[metric], usesCores ? n.series.cores : null) * 1.05);
 					};
-					/* the value shown as red in the area and heat styles: the core count for load (load >= cores is a
-					   saturated node), 100% for percents, and the top of the row's scale for rates */
+					/* the value shown as red in the area and heat styles: the core count for load and runnable (>= cores is a
+					   saturated node), 100% for percents, and the top of the row's scale for rates and other counts */
 					const levelTopOf = function(n, yTop) {
 						if (kind == 'pct') return 100;
-						if (kind == 'load') {
+						if (usesCores) {
 							const cores = NodeSpark.max(n.series.cores) || n.cur.cores;
 							if (cores > 0) return cores;
 						}
@@ -697,11 +702,11 @@
 								href: 'cluster.php?action=viewnodes&nodeid=' + n.id + '&range=' + encodeURIComponent(d.range) + '&metric=' + encodeURIComponent(metric) + '&scale=' + (shared ? 'shared' : 'node') + '&style=' + style,
 								status: n.status,
 								values: n.series[metric],
-								ref: (kind == 'load') ? n.series.cores : null,
+								ref: usesCores ? n.series.cores : null,
 								fmt: fmtv,
-								refFmt: (kind == 'load') ? coresFmt : null,
+								refFmt: usesCores ? coresFmt : null,
 								current: n.cur[metric],
-								currentRef: (kind == 'load') ? n.cur.cores : null,
+								currentRef: usesCores ? n.cur.cores : null,
 								yTop: shared ? sharedTop : topOf(n),
 								levelTop: levelTopOf(n, shared ? sharedTop : topOf(n))
 							});
@@ -709,7 +714,7 @@
 					});
 					NodeSpark.build(gridEl, d.t, rows, 'Node · ' + d.metrics[metric].label, { style: style });
 					document.getElementById('nodeHeatLegend').style.display = (style == 'line') ? 'none' : 'flex';
-					document.getElementById('nodeHeatText').textContent = (kind == 'load') ? '(0 to load = number of cores)' : ((kind == 'pct') ? '(0 to 100%)' : (shared ? '(0 to the largest value of all nodes)' : '(0 to the largest value of each node)'));
+					document.getElementById('nodeHeatText').textContent = usesCores ? '(0 to ' + ((kind == 'load') ? 'load' : 'runnable') + ' = number of cores)' : ((kind == 'pct') ? '(0 to 100%)' : (shared ? '(0 to the largest value of all nodes)' : '(0 to the largest value of each node)'));
 					scaleBox.disabled = (kind == 'pct');
 					document.getElementById('nodeSharedScaleBox').classList.toggle('disabled', kind == 'pct');
 				}
@@ -834,6 +839,7 @@
 			'diskread' => 'avg(disk_read_bps)',
 			'diskwrite' => 'avg(disk_write_bps)',
 			'procsrun' => 'avg(procs_running)',
+			'procsblocked' => 'avg(procs_blocked)',
 			'procstotal' => 'avg(procs_total)'
 		));
 		$chartData = $samples[$nodeid] ?? null;
@@ -844,7 +850,7 @@
 			'cpubusy' => 'cpu_busy_pct', 'cpuuser' => 'cpu_user_pct', 'cpusystem' => 'cpu_system_pct', 'cpuiowait' => 'cpu_iowait_pct', 'cpusteal' => 'cpu_steal_pct',
 			'memused' => 'mem_used_mb', 'memcache' => 'mem_cache_mb', 'memtotal' => 'mem_total_mb', 'swapused' => 'swap_used_mb', 'swaptotal' => 'swap_total_mb',
 			'netrx' => 'net_rx_bps', 'nettx' => 'net_tx_bps', 'diskread' => 'disk_read_bps', 'diskwrite' => 'disk_write_bps',
-			'procsrun' => 'procs_running', 'procstotal' => 'procs_total');
+			'procsrun' => 'procs_running', 'procsblocked' => 'procs_blocked', 'procstotal' => 'procs_total');
 		foreach ($curcols as $key => $col)
 			$cur[$key] = ($s && ($s[$col] !== null)) ? (float)$s[$col] : null;
 		$cur['mempct'] = ($s && ($s['mem_used_mb'] !== null) && ((float)$s['mem_total_mb'] > 0)) ? round(100 * (float)$s['mem_used_mb'] / (float)$s['mem_total_mb'], 1) : null;
@@ -876,7 +882,7 @@
 		<div class="ui segment">
 			<div class="sparkgrid" id="nodeDetailGrid"></div>
 			<div class="ui small grey text" style="margin-top: 10px">
-				<?=($bucket > 60) ? "Each point is the average of " . round($bucket / 60) . " minutes of samples. " : "One sample per minute. "?>Rows in the same group share a scale. Dashed lines are the number of cores (load) and the total (memory, swap). Hover to see past values; drag across a row to zoom in, double-click to zoom out. Gaps are times the node didn't answer.
+				<?=($bucket > 60) ? "Each point is the average of " . round($bucket / 60) . " minutes of samples. " : "One sample per minute. "?>Rows in the same group share a scale. Dashed lines are the number of cores (load, runnable) and the total (memory, swap). Hover to see past values; drag across a row to zoom in, double-click to zoom out. Gaps are times the node didn't answer.
 			</div>
 			<button type="button" class="ui small basic button" id="nodeTableToggle" style="margin-top: 10px"><i class="table icon"></i> Show data table</button>
 			<div id="nodeTable" style="display: none; margin-top: 10px; max-height: 500px; overflow: auto"></div>
@@ -926,7 +932,8 @@
 					row('Read', 'diskread', F.rate, diskTop),
 					row('Write', 'diskwrite', F.rate, diskTop),
 					{ group: 'Processes' },
-					row('Running', 'procsrun', F.num, Math.max(1, max(d.procsrun) * 1.05)),
+					row('Runnable (R)', 'procsrun', F.num, Math.max(1, max(d.procsrun, d.cores) * 1.05), Object.assign({ sub: 'threads running or waiting for a CPU' }, loadRef)),
+					row('D state', 'procsblocked', F.num, Math.max(1, max(d.procsblocked) * 1.05), { sub: 'threads blocked on I/O' }),
 					row('Total', 'procstotal', F.int, Math.max(1, max(d.procstotal) * 1.05))
 				);
 				NodeSpark.build(document.getElementById('nodeDetailGrid'), t, rows, 'Metric');
@@ -939,7 +946,7 @@
 					['CPU busy', 'cpubusy', F.pct], ['User', 'cpuuser', F.pct], ['System', 'cpusystem', F.pct], ['I/O wait', 'cpuiowait', F.pct], ['Steal', 'cpusteal', F.pct],
 					['Mem used %', 'mempct', F.pct], ['Mem used', 'memused', F.mem], ['Cache', 'memcache', F.mem], ['Total', 'memtotal', F.mem], ['Swap used', 'swapused', F.mem],
 					['Net received', 'netrx', F.rate], ['Net sent', 'nettx', F.rate], ['Disk read', 'diskread', F.rate], ['Disk write', 'diskwrite', F.rate],
-					['Procs running', 'procsrun', F.num], ['Procs total', 'procstotal', F.int]
+					['Runnable (R)', 'procsrun', F.num], ['D state', 'procsblocked', F.num], ['Procs total', 'procstotal', F.int]
 				];
 				let tableBuilt = false;
 				const tableEl = document.getElementById('nodeTable');
