@@ -695,7 +695,7 @@ int modulePipeline::Run() {
                             RecordPipelineEvent(pipelineid, runnum, -1, "submitAnalysis", m);
                         }
                         else {
-                            m = QString("Error submitting job to %1 cluster. analysisRowID %2. Job submission message [%3]").arg(p.clusterType).arg(analysisRowID).arg(qresult);
+                            m = QString("Error submitting job to %1 cluster. analysisRowID %2. Error [%3]  Job submission message [%4]").arg(p.clusterType).arg(analysisRowID).arg(qm).arg(qresult);
                             n->Log(m, __FUNCTION__);
                             UpdateAnalysisStatus(analysisRowID, "error", "Submit error [" + qm + "]", 0, numseriesdownloaded, "", false, true, 0, 0);
                             n->LogAnalysisEvent(analysisRowID, AnalysisEvent::SetupSubmitToCluster, LogStatus::error, 0, QString("Error submitting job %1 to %2 cluster.  Result [%3]  Error [%4]").arg(jobid).arg(p.clusterType).arg(qresult).arg(qm), "");

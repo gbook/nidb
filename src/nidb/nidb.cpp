@@ -1074,7 +1074,8 @@ bool nidb::isValidNiDBModality(QString m) {
 static QString ValidateClusterSSHArgs(QString submitHost, QString submitUser, QString clusterUser, QString clusterQueue) {
     static const QRegularExpression hostRE("^[A-Za-z0-9][A-Za-z0-9.\\-]*$");
     static const QRegularExpression userRE("^[A-Za-z0-9_][A-Za-z0-9_.\\-]*$");
-    static const QRegularExpression queueRE("^[A-Za-z0-9_][A-Za-z0-9_.,@\\-]*$");
+    /* the queue is shell-quoted on the command line, so it may contain SGE wildcard syntax (*, ?, [], !) */
+    static const QRegularExpression queueRE("^[A-Za-z0-9_*?\\[!][A-Za-z0-9_.,@*?\\[\\]!\\-]*$");
 
     if ((submitHost == "") || (submitHost.length() > 255) || !hostRE.match(submitHost).hasMatch())
         return "Invalid cluster submit host [" + submitHost + "]";
@@ -1082,7 +1083,7 @@ static QString ValidateClusterSSHArgs(QString submitHost, QString submitUser, QS
         return "Invalid cluster submit host username [" + submitUser + "]";
     if ((clusterUser != "") && ((clusterUser.length() > 64) || !userRE.match(clusterUser).hasMatch()))
         return "Invalid cluster username [" + clusterUser + "]";
-    if ((clusterQueue != "") && !queueRE.match(clusterQueue).hasMatch())
+    if ((clusterQueue != "") && ((clusterQueue.length() > 1024) || !queueRE.match(clusterQueue).hasMatch()))
         return "Invalid cluster queue [" + clusterQueue + "]";
     return "";
 }
@@ -1132,6 +1133,9 @@ bool nidb::SubmitClusterJob(QString jobFilePath, QString clusterType, QString su
     if (clusterUser == "")
         clusterUser = cfg["clusteruser"];
 
+    /* qsub wants a single comma-separated queue list, so drop any spaces around the commas ("all.q, long.q") */
+    clusterQueue = clusterQueue.trimmed().replace(QRegularExpression("\\s*,\\s*"), ",");
+
     /* these values go on a shell command line (see ValidateClusterSSHArgs()) */
     jobid = -1;
     result = "";
@@ -1147,7 +1151,7 @@ bool nidb::SubmitClusterJob(QString jobFilePath, QString clusterType, QString su
     else
         /* submit the job to the cluster. Command will be in the format:
          * ssh <submithost> qsub -u <username> -q <queuelist> '/full/path/to/sge.job' */
-        systemstring = QString("ssh %1 %2 -u %3 -q %4 %5").arg(submitHost).arg(RemoteShellArg(qsub)).arg(clusterUser).arg(clusterQueue).arg(RemoteShellArg(jobFilePath));
+        systemstring = QString("ssh %1 %2 -u %3 -q %4 %5").arg(submitHost).arg(RemoteShellArg(qsub)).arg(clusterUser).arg(RemoteShellArg(clusterQueue)).arg(RemoteShellArg(jobFilePath));
 
     /* SystemCommand() only captures stdout, and qsub/sbatch/ssh report errors on stderr */
     systemstring += " 2>&1";

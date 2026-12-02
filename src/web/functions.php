@@ -853,8 +853,10 @@
 			return "Invalid submit host username. Use letters, numbers, underscores, dots and dashes, not starting with a dot or dash";
 		if (($clusteruser != "") && ((strlen($clusteruser) > 64) || !preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.\-]*$/', $clusteruser)))
 			return "Invalid cluster username. Use letters, numbers, underscores, dots and dashes, not starting with a dot or dash";
-		if (($queue != "") && !preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.,@\-]*$/', $queue))
-			return "Invalid queue. Use letters, numbers, underscores, dots, dashes, commas and @, not starting with a dot, dash, comma or @";
+		/* the backend drops spaces around commas and shell-quotes the queue, so SGE wildcards (*, ?, [], !) are allowed */
+		$queue = preg_replace('/\s*,\s*/', ',', trim($queue));
+		if (($queue != "") && ((strlen($queue) > 1024) || !preg_match('/^[A-Za-z0-9_*?\[!][A-Za-z0-9_.,@*?\[\]!\-]*$/', $queue)))
+			return "Invalid queue. Use letters, numbers, underscores, dots, dashes, commas, @ and the wildcards * ? [ ] !, not starting with a dot, dash, comma or @";
 		return "";
 	}
 
