@@ -836,7 +836,23 @@
 	/* -------------------------------------------- */
 	/* one field of the first analysis_log entry for a step, escaped for HTML. '' if the step hasn't logged */
 	function LogField($logs, $key, $field) {
+		if ($field == 'message') {
+			return LogMessage($logs[$key][0]['message'] ?? '');
+		}
 		return htmlspecialchars((string)($logs[$key][0][$field] ?? ''));
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- LogMessage ------------------------- */
+	/* -------------------------------------------- */
+	/* raw analysis_log message -> escaped HTML. Messages over 40 chars are truncated, with the full message in a tooltip */
+	function LogMessage($message) {
+		$message = (string)($message ?? '');
+		if (strlen($message) > 40) {
+			return htmlspecialchars(substr($message, 0, 40)) . "... " . TooltipIcon("large blue comment alternate outline icon", "<b>Full message</b><br>" . htmlspecialchars($message));
+		}
+		return htmlspecialchars($message);
 	}
 
 
@@ -1043,13 +1059,8 @@
 			$log['hostname'] = $row['analysislog_hostname'];
 			$log['datetime'] = $row['analysislog_datetime'];
 			
-			if (strlen($log['message']) > 40) {
-				$log['message'] = substr($log['message'], 0, 40) . "... " . TooltipIcon("large blue comment alternate outline icon", "<b>Full message</b><br>" . htmlspecialchars($log['message']));
-			}
-			else {
-				$log['message'] = $log['message'];
-			}
-			
+			/* keep the raw message; it is escaped (and truncated) at output by LogMessage() */
+
 			$logs[$event][] = $log;
 		}
 		
@@ -1211,7 +1222,7 @@
 									<td><?=htmlspecialchars($step['stepNumber'] ?? '')?></td>
 									<td><tt><?=$protocolShort?></tt></td>
 									<td><a class="ui compact basic label showModalButton" data-modal="<?=$modalID?>">Details</a></td>
-									<td><?=htmlspecialchars($step['message'] ?? '')?></td>
+									<td><?=LogMessage($step['message'] ?? '')?></td>
 									</tr>
 									<?
 								}
@@ -1263,7 +1274,7 @@
 									<tr>
 									<td><?=GetStatusIcon($step['status'])?></td>
 									<td><?=htmlspecialchars($step['stepNumber'] ?? '')?></td>
-									<td><?=htmlspecialchars($step['message'] ?? '')?></td>
+									<td><?=LogMessage($step['message'] ?? '')?></td>
 									<td><tt><?=$protocol?></tt></td>
 									<td><?=htmlspecialchars($step['datetime'] ?? '')?></td>
 									</tr>
@@ -1330,7 +1341,7 @@
 							if (preg_match('/^Step(\d+)$/', basename($stepfile), $matches) && is_file($stepfile)) {
 								$stepnum = (int)$matches[1];
 								if (!isset($checkedInSteps[$stepnum])) {
-									$scriptSteps[] = array('status' => '', 'stepNumber' => $stepnum, 'message' => "<span class='ui grey text'><i>No checkin event - log file only</i></span>", 'hostname' => '', 'datetime' => '');
+									$scriptSteps[] = array('status' => '', 'stepNumber' => $stepnum, 'message' => '', 'noCheckin' => true, 'hostname' => '', 'datetime' => '');
 									$checkedInSteps[$stepnum] = true;
 								}
 							}
@@ -1431,7 +1442,7 @@
 									<tr>
 										<td><?=GetStatusIcon($step['status'])?></td>
 										<td><?=htmlspecialchars($step['stepNumber'] ?? '')?></td>
-										<td><?=htmlspecialchars($step['message'] ?? '')?></td>
+										<td><?=(!empty($step['noCheckin']) ? "<span class='ui grey text'><i>No checkin event - log file only</i></span>" : LogMessage($step['message'] ?? ''))?></td>
 										<td><div class="ui compact small button showModalButton" data-modal="<?=$modalID?>">Details</div> <? if ($size > 0) { echo "<span class='ui small text'>Log size " . HumanReadableFilesize($size) . "</span>"; } ?></td>
 										<td><?=htmlspecialchars($step['hostname'] ?? '')?></td>
 										<td><?=htmlspecialchars(($step['datetime'] != '' ? $step['datetime'] : $filedate) ?? '')?></td>
