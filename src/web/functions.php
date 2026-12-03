@@ -3548,6 +3548,35 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- NFSPathError ----------------------- */
+	/* -------------------------------------------- */
+	/* Checks an NFS export destination, entered relative to [mountdir]. Returns '' if the path
+	   is valid, or a short reason if not. Used by the live check (ajaxapi.php ValidatePath) and
+	   the export submit (search.php) so they always agree.
+	   Only the text is checked for escapes (no '.' or '..' components). The path is NOT resolved with
+	   realpath(): production [mountdir] trees are symlinks to directories on other NFS mounts, so the
+	   resolved path is often outside [mountdir] (decision 2026-12-03). This means a symlink a user
+	   makes inside the mount is followed too; see N57 in doc/security-issues.md */
+	function NFSPathError($nfsdir) {
+		$p = trim($nfsdir ?? '');
+		$mountdir = rtrim(trim($GLOBALS['cfg']['mountdir'] ?? ''), '/');
+
+		if ($p == "") return "Pathname is blank";
+		if (substr($p, 0, 1) != "/") return "Must begin with slash";
+		if ($p == "/") return "Cannot be the root dir";
+		if (strpos($p, " ") !== false) return "Cannot contain spaces";
+		if (strpos($p, '\\') !== false) return "Contains backslash";
+		foreach (explode("/", $p) as $part) {
+			if (($part == ".") || ($part == "..")) return "Contains relative directory (.. or .)";
+		}
+		if ($mountdir == "") return "The mount directory is not set in the NiDB configuration";
+		if (!file_exists("$mountdir$p")) return "Path does not exist";
+		if (!is_dir("$mountdir$p")) return "Path is not a directory";
+		return "";
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- ViewablePathError ------------------ */
 	/* -------------------------------------------- */
 	/* returns '' if the current user may view $realfile (already passed through realpath()), otherwise

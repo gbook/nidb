@@ -594,35 +594,18 @@
 	/* ------- ValidatePath ----------------------- */
 	/* -------------------------------------------- */
 	function ValidatePath($nfspath) {
-		$p = trim($nfspath);
+		$p = trim($nfspath ?? '');
 
-		$mdir = $GLOBALS['cfg']['mountdir'];
+		$mdir = rtrim(trim($GLOBALS['cfg']['mountdir'] ?? ''), '/');
 
 		$exists = 0;
 		$writeable = 0;
-		$msg = "";
-		
-		/* check for invalid paths before checking the drive to see if they exist */
-		if ((strpos($p, "..") !== false) || (strpos($p, ".") !== false)) {
-			$msg = "Contains relative directory (.. or .)";
-		}
-		else if (strpos($p, '\\') !== false) {
-			$msg = "Contains backslash";
-		}
-		else if ($p == "/") {
-			$msg = "Cannot be the root dir";
-		}
-		else if (substr($p,0,1) != "/") {
-			$msg = "Must begin with slash";
-		}
-		else if ($p == "") {
-			$msg = "Pathname is blank";
-		}
 
-		/* check if it exists and is writeable */
-		else if (file_exists("$mdir/$p")) {
+		/* same rules as the export submit in search.php */
+		$msg = NFSPathError($p);
+		if ($msg == "") {
 			$exists = 1;
-			if (is_writable("$mdir/$p")) {
+			if (is_writable("$mdir$p")) {
 				$writeable = 1;
 				$msg = "Path exists and is writeable";
 			}
@@ -630,9 +613,7 @@
 				$msg = "Path exists, but is not writeable";
 			}
 		}
-		else {
-			$msg = "Path does not exist";
-		}
+		$msg = htmlspecialchars($msg);
 		if ($exists && $writeable) { $icon = "green check circle"; } else { $icon = "red exclamation circle"; }
 		echo " <div class='ui left pointing label'><i class='$icon icon'></i> $msg</div>";
 	}

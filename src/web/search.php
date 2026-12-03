@@ -4794,7 +4794,7 @@
 										};
 										var nfsdir = document.getElementById("nfsdir").value;
 										//alert(nfsdir);
-										xhttp.open("GET", "ajaxapi.php?action=validatepath&nfspath=" + nfsdir, true);
+										xhttp.open("GET", "ajaxapi.php?action=validatepath&nfspath=" + encodeURIComponent(nfsdir), true);
 										xhttp.send();
 									}
 								</script>
@@ -6084,25 +6084,18 @@
 		if (!$downloadbeh) { $behformat = "behnone"; }
 
 		if ($destinationtype == "nfs") {
-			if ($nfsdir == "") {
-				Error("NFS destination directory was blank! Go back and enter a destination directory");
+			/* same rules as the live path check (ajaxapi.php ValidatePath). Symlinks under [mountdir]
+			   that point to other NFS mounts are allowed; see NFSPathError() */
+			$nfserr = NFSPathError($nfsdir);
+			if ($nfserr != "") {
+				Error("Invalid NFS destination directory [" . htmlspecialchars($nfsdir) . "]: " . htmlspecialchars($nfserr) . ". Go back and enter a valid destination directory");
 				return;
 			}
-			if (strpos($nfsdir," ") !== false) {
-				Error("Destination directory cannot contain spaces. You must choose a different destination directory that does not have spaces");
-				return;
-			}
-			/* the destination must be a real directory within the mount directory (no ../ out of it) */
-			$realmountdir = realpath($GLOBALS['cfg']['mountdir']);
-			$realnfsdir = realpath($GLOBALS['cfg']['mountdir'] . "/" . $nfsdir);
-			if (($realmountdir === false) || ($realnfsdir === false) || !is_dir($realnfsdir) || ($nfsdir == "/") || (strpos($realnfsdir . '/', rtrim($realmountdir, '/') . '/') !== 0)) {
-				Error("Invalid NFS destination directory! Go back and enter a valid destination directory");
-				return;
-			}
+			$fullnfsdir = rtrim(trim($GLOBALS['cfg']['mountdir']), '/') . $nfsdir;
 			clearstatcache();
-			$dirperms = substr(sprintf('%o', fileperms($realnfsdir)),-3);
+			$dirperms = substr(sprintf('%o', fileperms($fullnfsdir)),-3);
 			if ($dirperms != "777") {
-				Error("Incorrect permissions [$dirperms] on destination directory [" . htmlspecialchars($realnfsdir) . "]. Should be 777.<br>Set permissions to read/write for everyone by typing 'chmod -R 777 " . htmlspecialchars($nfsdir) . "' at the command line in the parent directory of your destination");
+				Error("Incorrect permissions [$dirperms] on destination directory [" . htmlspecialchars($fullnfsdir) . "]. Should be 777.<br>Set permissions to read/write for everyone by typing 'chmod -R 777 " . htmlspecialchars($nfsdir) . "' at the command line in the parent directory of your destination");
 				return;
 			}
 		}
