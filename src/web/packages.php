@@ -84,7 +84,7 @@
 	   "displaypackage" is deliberately NOT in this list. It is a read view reached by a normal
 	   link, and requiring a token would break navigation. It does perform an idempotent alternate-
 	   UID backfill, which is a write on a read path, but not one worth forging. */
-	$mutatingactions = array("addpackage", "updatepackage", "addobjectstopackage", "removeobject", "splitmodality", "deletepackage", "export", "prunepackage");
+	$mutatingactions = array("addpackage", "updatepackage", "addobjectstopackage", "removeobject", "splitmodality", "deletepackage", "export", "exportpublic", "prunepackage");
 	$action = GetSafeAction($mutatingactions);
 	$packageid = (int)GetVariable("packageid");
 	$packagename = GetVariable("packagename");
@@ -194,7 +194,7 @@
 	/* Every action that operates on an existing package is checked here, in one place, so that no
 	   individual function below can be reached with another user's package id. Actions that do not
 	   reference an existing package (addform, addpackage, addobject) are not in this list */
-	$packageactions = array("editform", "updatepackage", "displaypackage", "addobjectstopackage", "removeobject", "splitmodality", "deletepackage", "export", "prunepackage");
+	$packageactions = array("editform", "updatepackage", "displaypackage", "addobjectstopackage", "removeobject", "splitmodality", "deletepackage", "export", "exportpublic", "prunepackage");
 
 	/* the CSRF/POST check already happened in GetSafeAction() above, so an unverified request
 	   never reaches the ownership query */
@@ -266,6 +266,12 @@
 			case 'export':
 				ob_start();
 				ExportPackage($packageid);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo("packages.php?action=displaypackage&packageid=$packageid");
+				break;
+			case 'exportpublic':
+				ob_start();
+				ExportPackage($packageid, GetVariable("publicdatasetid"), GetVariable("publicdownloadname"), GetVariable("publicdownloaddesc"));
 				$_SESSION['flash'] = ob_get_clean();
 				RedirectTo("packages.php?action=displaypackage&packageid=$packageid");
 				break;
@@ -3329,6 +3335,24 @@
 									</form>
 								</div>
 							</div>
+							<? if (CanCreatePublicDownloads()) { ?>
+							<div class="ui accordion">
+								<div class="title">
+									<i class="dropdown icon"></i>
+									Export to a public dataset
+								</div>
+								<div class="content">
+									<form method="post" action="packages.php" class="ui form" style="max-width: 600px">
+										<input type="hidden" name="action" value="exportpublic">
+										<input type="hidden" name="packageid" value="<?=$packageid?>">
+										<?=CSRFTokenField()?>
+										<p>Export this package as a squirrel package and add it as a download to a public dataset. Users who can access the dataset can download it from the <b>Available Datasets</b> page once the export is complete</p>
+										<? PublicDownloadExportFields(); ?>
+										<button type="submit" class="ui green button"><i class="database icon"></i> Export to public dataset</button>
+									</form>
+								</div>
+							</div>
+							<? } ?>
 							<div class="ui accordion">
 								<div class="title">
 									<i class="dropdown icon"></i>
@@ -3352,7 +3376,10 @@
 											?>
 											<li><b>Submitted</b> <?=$submitdate?> - <b>Status</b> <?=htmlspecialchars($status ?? '')?>
 											<?
-											if (($row['filetype'] == 'package') && ($status == 'complete')) {
+											if (($row['destinationtype'] ?? '') == 'publicdownload') {
+												?> - <span class="ui grey text">added to a public dataset</span><?
+											}
+											elseif (($row['filetype'] == 'package') && ($status == 'complete')) {
 												if (is_file($sqrlfile)) {
 													?> - <a href="getfile.php?exportid=<?=$exportid?>" title="Download squirrel package"><i class="download icon"></i>Download .sqrl</a> <span class="ui grey text">(<?=HumanReadableFilesize(filesize($sqrlfile))?>)</span><?
 												}
@@ -4342,20 +4369,39 @@
 	/* -------------------------------------------- */
 	/* ------- ExportPackage ---------------------- */
 	/* -------------------------------------------- */
-	function ExportPackage($packageid) {
+	/* queues a squirrel export of the package. With a $publicdatasetid, the export is added as a download
+	   to that public dataset instead of being kept for download from this page (admins only; see
+	   doc/public-downloads.md) */
+	function ExportPackage($packageid, $publicdatasetid = 0, $publicdownloadname = '', $publicdownloaddesc = '') {
 		$ip = (string)getenv('REMOTE_ADDR');
 		$username = (string)$_SESSION['username'];
+		$ispublic = ((int)$publicdatasetid > 0) || (trim((string)$publicdownloadname) != '');
 
 		/* the export list is shown from the package list too, so the package may not have been
 		   opened (and pruned) recently. Prune first so the user knows what will not be exported */
 		ShowPrunedObjects(PrunePackageMissingObjects($packageid));
 
-		$sqlstring = "insert into exports (username, ip, download_flags, destinationtype, filetype, submitdate, status) values (?, ?, 'DOWNLOAD_PACKAGE', 'web', 'package', now(), 'submitted')";
-		PkgQuery($sqlstring, array($username, $ip), __LINE__, $affected, $exportRowID);
+		/* public dataset: the pending public_downloads row is filled in by the export module
+		   (moduleExport::ExportPublicDownload) */
+		$publicdownloadid = 0;
+		if ($ispublic) {
+			$publicdownloadid = CreatePublicDownloadForExport($publicdatasetid, $publicdownloadname, $publicdownloaddesc);
+			if ($publicdownloadid < 1) {
+				Error("Nothing was submitted.");
+				return;
+			}
+			$sqlstring = "insert into exports (username, ip, download_flags, destinationtype, filetype, publicdownloadid, submitdate, status) values (?, ?, 'DOWNLOAD_PACKAGE', 'publicdownload', 'package', ?, now(), 'submitted')";
+			PkgQuery($sqlstring, array($username, $ip, $publicdownloadid), __LINE__, $affected, $exportRowID);
+		}
+		else {
+			$sqlstring = "insert into exports (username, ip, download_flags, destinationtype, filetype, submitdate, status) values (?, ?, 'DOWNLOAD_PACKAGE', 'web', 'package', now(), 'submitted')";
+			PkgQuery($sqlstring, array($username, $ip), __LINE__, $affected, $exportRowID);
+		}
 
 		/* without an export row, the exportseries row below would point at export_id 0 and the
 		   export module would never pick it up */
 		if ((int)$exportRowID < 1) {
+			if ($ispublic) LinkPublicDownloadExport($publicdownloadid, 0);
 			Error("Unable to queue the package for export. Nothing was submitted.");
 			return;
 		}
@@ -4366,11 +4412,18 @@
 		/* an export row with no exportseries row would show as queued but never run, so remove it */
 		if ((int)$affected < 1) {
 			PkgQuery("delete from exports where export_id = ?", array((int)$exportRowID), __LINE__);
+			if ($ispublic) LinkPublicDownloadExport($publicdownloadid, 0);
 			Error("Unable to queue the package for export. Nothing was submitted.");
 			return;
 		}
 
-		Notice("Package queued for export. Status can be checked, and package can be downloaded, from this page.");
+		if ($ispublic) {
+			LinkPublicDownloadExport($publicdownloadid, (int)$exportRowID);
+			Notice("Package queued for export to the public dataset. The download appears on the <a href='admindownloads.php'>Public datasets</a> page, and becomes available to users when the export is complete.");
+		}
+		else {
+			Notice("Package queued for export. Status can be checked, and package can be downloaded, from this page.");
+		}
 	}
 
 

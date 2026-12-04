@@ -149,6 +149,7 @@
 
 				<a href="adminusers.php" class="ui big basic fluid button"><i class="black users icon"></i> Users</a>
 				<a href="adminprojects.php" class="ui big basic fluid button"><i class="black clipboard list icon"></i> Projects</a>
+				<a href="admindownloads.php" class="ui big basic fluid button"><i class="black database icon"></i> Public datasets</a>
 				<!--<a href="longqc.php" class="ui button"><i class="black check circle icon"></i> Longitudinal QC</a>-->
 
 				<? if (isSiteAdmin()) { ?>

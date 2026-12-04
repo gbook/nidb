@@ -587,13 +587,20 @@
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		foreach ($dd_protocol as $i => $protocol) {
 			if (trim($protocol) != "") {
-				/* perform data checks */
-				$order = $dd_order[$i] ?? '';
+				/* perform data checks. Enum and integer columns get a valid value even if the field was
+				   left blank (e.g. a newly added row), otherwise strict mode rejects the insert */
+				$order = (int)($dd_order[$i] ?? 0);
 				/* the primary radio button's value is the row index, not the (user-editable) order number */
 				$primary = ((string)$dd_isprimary === (string)$i) ? 1 : 0;
+				$datalevel = $dd_datalevel[$i] ?? '';
+				if (!in_array($datalevel, ['study', 'subject'], true)) { $datalevel = 'study'; }
+				$studyassoc = trim($dd_studyassoc[$i] ?? '');
+				if (!in_array($studyassoc, ['nearesttime', 'samestudytype', 'nearestintime', 'entiresubject', ''], true)) { $studyassoc = ''; }
+				$seriescriteria = $dd_seriescriteria[$i] ?? '';
+				if (!in_array($seriescriteria, ['all', 'first', 'last', 'largestsize', 'smallestsize', 'highestiosnr', 'highestpvsnr', 'earliest', 'latest', 'usesizecriteria'], true)) { $seriescriteria = 'all'; }
 				$params = [
 					$id, $newversion, $primary, $order,
-					$dd_seriescriteria[$i] ?? '',
+					$seriescriteria,
 					$protocol,
 					$dd_modality[$i] ?? '',
 					$dd_dataformat[$i] ?? '',
@@ -609,10 +616,10 @@
 					GetMySQLTinyInt($dd_enabled[$i] ?? ''),
 					GetMySQLTinyInt($dd_optional[$i] ?? ''),
 					$dd_numboldreps[$i] ?? '',
-					$dd_datalevel[$i] ?? '',
-					trim($dd_studyassoc[$i] ?? '')
+					$datalevel,
+					$studyassoc
 				];
-				mysqli_stmt_bind_param($stmt, 'iiissssssisiiiissiisss', ...$params);
+				mysqli_stmt_bind_param($stmt, 'iiiisssssisiiiissiisss', ...$params);
 				$msg .= "<li>Inserted data definition [" . htmlspecialchars($protocol) . "]";
 				$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
 				if ($result === null) { $error = true; }
@@ -2134,7 +2141,7 @@
 				</tr>
 				<tr>
 					<td class="label" valign="top" align="right">Hidden?</td>
-					<td valign="top" title="<b>Hidden</b><br><br>Useful to hide a pipeline from the main pipeline list. The pipeline still exists, but it won't show up">
+					<td valign="top" class="htmltip" title="<b>Hidden</b><br><br>Useful to hide a pipeline from the main pipeline list. The pipeline still exists, but it won't show up">
 						<div class="ui checkbox">
 							<input type="checkbox" name="pipelineishidden" value="1" <? if ($ishidden) { echo "checked"; } ?>>
 						</div>
@@ -2262,7 +2269,7 @@
 				<table class="entrytable ui table">
 					<tr>
 						<td class="label" valign="top">
-							Successful files <i class="grey question outline circle icon" title="<b>Successful files</b><br><br>The analysis is marked as successful if ALL of the files specified exist at the end of the analysis. If left blank, the analysis will always be marked as successful.<br>Example: <tt>analysis/T1w/T1w_acpc_dc_restore_brain.nii.gz</tt>"></i>
+							Successful files <i class="htmltip grey question outline circle icon" title="<b>Successful files</b><br><br>The analysis is marked as successful if ALL of the files specified exist at the end of the analysis. If left blank, the analysis will always be marked as successful.<br>Example: <tt>analysis/T1w/T1w_acpc_dc_restore_brain.nii.gz</tt>"></i>
 						</td>
 						<td valign="top">
 							<textarea name="completefiles" <?=$disabled?> rows="4" cols="60"><?=htmlspecialchars($completefiles ?? '', ENT_QUOTES)?></textarea><br>
@@ -2271,7 +2278,7 @@
 					</tr>
 					<tr>
 						<td class="label" valign="top">
-							Results script <i class="grey question outline circle icon" title="<b>Results script</b><br><br>This script will be executed last and can be re-run separate from the analysis pipeline. The results script would often be used to create thumbnails of images and parse text files, and reinsert those results back into the database. The same pipeline variables available in the script command section below are available here to be passed as parameters to the results script"></i>
+							Results script <i class="htmltip grey question outline circle icon" title="<b>Results script</b><br><br>This script will be executed last and can be re-run separate from the analysis pipeline. The results script would often be used to create thumbnails of images and parse text files, and reinsert those results back into the database. The same pipeline variables available in the script command section below are available here to be passed as parameters to the results script"></i>
 						</td>
 						<td valign="top">
 							<textarea name="pipelineresultsscript" rows="3" cols="60"><?=htmlspecialchars($resultscript ?? '', ENT_QUOTES)?></textarea>
@@ -2279,7 +2286,7 @@
 					</tr>
 					<tr>
 						<td class="label" valign="top">
-							Script comment <i class="grey question outline circle icon" title="<b>Script comment</b><br><br>Free-text comments or notes about the pipeline scripts"></i>
+							Script comment <i class="htmltip grey question outline circle icon" title="<b>Script comment</b><br><br>Free-text comments or notes about the pipeline scripts"></i>
 						</td>
 						<td valign="top">
 							<textarea name="pipelinescriptcomment" rows="3" cols="60"><?=htmlspecialchars($scriptcomment ?? '', ENT_QUOTES)?></textarea>
@@ -2340,12 +2347,12 @@
 									<td valign="top">
 										<div class="ui radio checkbox">
 											<input type="radio" name="depdir" value="root" <?=$disabled?> <? if (($depdir == "root") || ($depdir == "")) { echo "checked"; } ?>>
-											<label>root directory <i class="question circle icon" title="copies all files into the analysis root directory <tt>{analysisrootdir}/*</tt>"></i></label>
+											<label>root directory <i class="htmltip question circle icon" title="copies all files into the analysis root directory <tt>{analysisrootdir}/*</tt>"></i></label>
 										</div>
 										<br>
 										<div class="ui radio checkbox">
 											<input type="radio" name="depdir" value="subdir" <?=$disabled?> <? if ($depdir == "subdir") { echo "checked"; } ?>>
-											<label>sub-directory <i class="question circle icon" title="copies dependency into a subdirectory of the analysis <tt>{analysisrootdir}/<i>DependencyName</i>/*</tt>"></i></label>
+											<label>sub-directory <i class="htmltip question circle icon" title="copies dependency into a subdirectory of the analysis <tt>{analysisrootdir}/<i>DependencyName</i>/*</tt>"></i></label>
 										</div>
 									</td>
 								</tr>
@@ -2405,7 +2412,7 @@
 						</td>
 					</tr>
 					<tr class="level1">
-						<td class="label" valign="top">Project(s) <i class="grey question outline circle icon" title="Perform this analysis ONLY<br>on the studies in the specified project(s)"></i></td>
+						<td class="label" valign="top">Project(s) <i class="htmltip grey question outline circle icon" title="Perform this analysis ONLY<br>on the studies in the specified project(s)"></i></td>
 						<td valign="top" class="right red marked">
 							<select name="projectid[]" id="projectid" <?=$disabled?> multiple="multiple" class="ui dropdown">
 								<option value="" <? if ($projectid == "") { echo "selected"; } ?>>(Select project)</option>
@@ -2431,7 +2438,7 @@
 							Group by Subject <i class="help icon" title="Group by Subject - Useful for longitudinal analyses. Second level pipelines only"></i><br>
 							<span class="level2" style="color:darkred; font-size:8pt; font-weight:normal"> Second level only</span>
 						</td>
-						<td valign="top" title="<b>Group by Subject</b><br><br>Useful for longitudinal studies"><input type="checkbox" name="groupbysubject" value="1" <? if ($groupbysubject) { echo "checked"; } ?>></td>
+						<td valign="top" class="htmltip" title="<b>Group by Subject</b><br><br>Useful for longitudinal studies"><input type="checkbox" name="groupbysubject" value="1" <? if ($groupbysubject) { echo "checked"; } ?>></td>
 					</tr>
 				</table>
 			</div>
@@ -2504,9 +2511,74 @@
 				</table>
 				
 				<script>
+					/* show/hide the option fields that depend on other options, within one data step */
+					function ShowHideDataOptions(el) {
+						var step = $(el).closest('tbody.datastep');
+						var val = function(name) { return step.find("[name^='" + name + "[']").val() || ""; };
+
+						/* study criteria, only used when searching the entire subject */
+						step.find('.dd-studycriteria').toggle(val('dd_datalevel') == "subject");
+						/* num bold reps */
+						step.find('.dd-numboldreps').toggle(val('dd_seriescriteria') == "usesizecriteria");
+						/* preserve series numbers, only used with series directories */
+						step.find('.dd-preserveseries').toggle(step.find("[name^='dd_useseriesdirs[']").is(':checked'));
+						/* beh directory */
+						var behformat = val('dd_behformat');
+						step.find('.dd-behdirname').toggle((behformat == "behrootdir") || (behformat == "behseriesdir"));
+					}
+
+					/* add a blank data step at the bottom of the list. Indexes are never reused, so the posted
+					   arrays (and the primary radio button value) stay unique even after rows are removed */
+					var nextDataStep = null;
+					function AddDataStep() {
+						/* start after the highest index on the page (the rows are rendered after this script) */
+						if (nextDataStep === null) {
+							nextDataStep = 1;
+							$("#stepsform input[name^='dd_order[']").each(function() {
+								var m = $(this).attr('name').match(/\[(\d+)\]/);
+								if (m && (parseInt(m[1], 10) >= nextDataStep)) nextDataStep = parseInt(m[1], 10) + 1;
+							});
+						}
+						var n = nextDataStep++;
+						var html = document.getElementById('datastepTemplate').innerHTML.replace(/__IDX__/g, n);
+						var step = $($.parseHTML($.trim(html))).filter("tbody.datastep");
+						$('#datastepAddRow').before(step);
+
+						/* next order number after the highest one in use */
+						var maxorder = 0;
+						$("#stepsform input[name^='dd_order[']").each(function() {
+							var o = parseInt($(this).val(), 10);
+							if (!isNaN(o) && (o > maxorder)) maxorder = o;
+						});
+						step.find("input[name^='dd_order[']").val(maxorder + 1);
+
+						/* same settings as the page-wide initialization in includes_html.php */
+						step.find('.ui.accordion').accordion({exclusive: false, animateChildren: false, duration: 0});
+						step.find('.ui.dropdown').dropdown({duration: 50});
+						step.find('.ui.checkbox').checkbox();
+						ShowHideDataOptions(step);
+						step.find("input[name^='dd_protocol[']").focus();
+						UpdateExportTree();
+					}
+
+					/* remove a data step from the form. Nothing is saved until the form is saved */
+					function RemoveDataStep(el) {
+						var step = $(el).closest('tbody.datastep');
+						var protocol = $.trim(step.find("input[name^='dd_protocol[']").val() || "");
+						if ((protocol != "") && !confirm("Remove data step [" + protocol + "]? The change is saved when you click Save")) {
+							return;
+						}
+						step.remove();
+						hoverStep = null;
+						focusStep = null;
+						UpdateExportTree();
+					}
+
 					$(document).ready(function(){
-						/* if the options TD is clicked */
-						$(".optionToggler").click(function(e){
+						$('#stepsform tbody.datastep').each(function() { ShowHideDataOptions(this); });
+
+						/* if the options TD is clicked. Delegated, so it also works for added rows */
+						$('#stepsform').on('click', '.optionToggler', function(e){
 							e.preventDefault();
 							$('.optionRow'+$(this).attr('data-prod-row')).toggle();
 							$('.optionRow'+$(this).attr('data-prod-row')).toggleClass("yellow");
@@ -2514,564 +2586,66 @@
 						});
 					});
 				</script>
-				
-				<table class="level1 ui very compact celled table">
+				<style>
+					.row1 { background-color: lightyellow; }
+					#datastepAddRow td { border-top: 2px solid #999; }
+				</style>
+
+				<table class="level1 ui very compact celled table" id="datastepTable">
 					<thead>
-						<th>Enabled</th>
-						<th>Optional</th>
-						<th title="<b>Primary</b> This flag indicates which criteria will specify the primary study which will be later used in the analysis listing. The primary study determines the primary modality, which also determines how other modalities and data steps are related to the primary study. Primary study also determines how dependent pipelines act.">Primary <i class="grey question outline circle icon"></i></td>
-						<th>Order</th>
-						<th>Protocol</th>
-						<th>Modality</th>
-						<th>
-							Output &nbsp; <input type="checkbox" name="outputbids" value="1" <? if ($outputbids) { echo "checked"; } ?>> BIDS<i class="grey question outline circle icon" title="If this option is checked, all data will be written in BIDS format. Output formats for individual data items will be ignored."></i>
-							<div class="ui small input">
-								<input type="text" name="bidsoutputdir" value="<?=htmlspecialchars($bidsoutputdir ?? '', ENT_QUOTES)?>" placeholder="BIDS output directory">
-							</div>
-						</th>
+						<tr>
+							<th>Enabled</th>
+							<th>Optional</th>
+							<th class="htmltip" title="<b>Primary</b> This flag indicates which criteria will specify the primary study which will be later used in the analysis listing. The primary study determines the primary modality, which also determines how other modalities and data steps are related to the primary study. Primary study also determines how dependent pipelines act.">Primary <i class="grey question outline circle icon"></i></th>
+							<th>Order</th>
+							<th>Protocol</th>
+							<th>Modality</th>
+							<th>
+								Output &nbsp; <input type="checkbox" name="outputbids" value="1" <? if ($outputbids) { echo "checked"; } ?>> BIDS<i class="grey question outline circle icon" title="If this option is checked, all data will be written in BIDS format. Output formats for individual data items will be ignored."></i>
+								<div class="ui small input">
+									<input type="text" name="bidsoutputdir" value="<?=htmlspecialchars($bidsoutputdir ?? '', ENT_QUOTES)?>" placeholder="BIDS output directory">
+								</div>
+							</th>
+							<th></th>
+						</tr>
 					</thead>
 				<?
-				$neworder = 1;
-				/* display all other rows, sorted by order */
-				$sqlstring = "select * from pipeline_data_def where pipeline_id = $id and pipeline_version = $version order by pdd_order + 0";
-				$result = MySQLiQuery($sqlstring,__FILE__,__LINE__);
+				/* modalities that have a series table, for the modality dropdowns */
+				$datamodalities = array();
+				$result = MySQLiQuery("select mod_code from modalities order by mod_desc", __FILE__, __LINE__);
 				while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-					$pipelinedatadef_id = $row['pipelinedatadef_id'];
-					$dd_order = $row['pdd_order'];
-					$dd_isprimaryprotocol = $row['pdd_isprimaryprotocol'];
-					$dd_seriescriteria = $row['pdd_seriescriteria'];
-					$dd_protocol = $row['pdd_protocol'];
-					$dd_modality = $row['pdd_modality'];
-					$dd_dataformat = $row['pdd_dataformat'];
-					$dd_imagetype = $row['pdd_imagetype'];
-					$dd_gzip = $row['pdd_gzip'];
-					$dd_location = $row['pdd_location'];
-					$dd_useseries = $row['pdd_useseries'];
-					$dd_preserveseries = $row['pdd_preserveseries'];
-					$dd_usephasedir = $row['pdd_usephasedir'];
-					$dd_behonly = $row['pdd_behonly'];
-					$dd_behformat = $row['pdd_behformat'];
-					$dd_behdir = $row['pdd_behdir'];
-					$dd_numboldreps = $row['pdd_numboldreps'];
-					$dd_enabled = $row['pdd_enabled'];
-					$dd_assoctype = $row['pdd_assoctype'];
-					$dd_optional = $row['pdd_optional'];
-					$dd_datalevel = $row['pdd_level'];
-					$dd_numimagescriteria = $row['pdd_numimagescriteria'];
-					
-					$dd[$dd_order]['isprimaryprotocol'] = $row['pdd_isprimaryprotocol'];
-					$dd[$dd_order]['seriescriteria'] = $row['pdd_seriescriteria'];
-					$dd[$dd_order]['protocol'] = $row['pdd_protocol'];
-					$dd[$dd_order]['modality'] = $row['pdd_modality'];
-					$dd[$dd_order]['dataformat'] = $row['pdd_dataformat'];
-					$dd[$dd_order]['imagetype'] = $row['pdd_imagetype'];
-					$dd[$dd_order]['gzip'] = $row['pdd_gzip'];
-					$dd[$dd_order]['location'] = $row['pdd_location'];
-					$dd[$dd_order]['useseries'] = $row['pdd_useseries'];
-					$dd[$dd_order]['preserveseries'] = $row['pdd_preserveseries'];
-					$dd[$dd_order]['usephasedir'] = $row['pdd_usephasedir'];
-					$dd[$dd_order]['behonly'] = $row['pdd_behonly'];
-					$dd[$dd_order]['behformat'] = $row['pdd_behformat'];
-					$dd[$dd_order]['behdir'] = $row['pdd_behdir'];
-					$dd[$dd_order]['numboldreps'] = $row['pdd_numboldreps'];
-					$dd[$dd_order]['enabled'] = $row['pdd_enabled'];
-					$dd[$dd_order]['assoctype'] = $row['pdd_assoctype'];
-					$dd[$dd_order]['optional'] = $row['pdd_optional'];
-					$dd[$dd_order]['datalevel'] = $row['pdd_level'];
-					$dd[$dd_order]['numimagescriteria'] = $row['pdd_numimagescriteria'];
-					
-					?>
-					<style>
-						.row1 { background-color: lightyellow; }
-					</style>
-					<tr class="row<?=$neworder?> ui top aligned">
-						<td style="border-top: 2px solid #999;" class="center aligned middle aligned">
-							<div class="ui checkbox">
-								<input type="checkbox" name="dd_enabled[<?=$neworder?>]" value="1" <? if ($dd_enabled) {echo "checked";} ?>><label></label>
-							</div>
-						</td>
-						<td style="border-top: 2px solid #999;" class="center aligned middle aligned">
-							<div class="ui checkbox">
-								<input type="checkbox" name="dd_optional[<?=$neworder?>]" value="1" <? if ($dd_optional) { echo "checked"; } ?>><label></label>
-							</div>
-						</td>
-						<td style="border-top: 2px solid #999;" class="center aligned middle aligned">
-							<div class="ui radio checkbox">
-								<input type="radio" name="dd_isprimary" value="<?=$neworder?>" <? if ($dd_isprimaryprotocol) { echo "checked"; } ?>><label></label>
-							</div>
-						</td>
-						<td style="border-top: 2px solid #999;" class="center aligned middle aligned">
-							<input type="text" name="dd_order[<?=$neworder?>]" size="2" maxlength="3" value="<?=$neworder?>">
-						</td>
-						<td style="border-top: 2px solid #999;" class="center aligned middle aligned">
-							<input type="text" name="dd_protocol[<?=$neworder?>]" size="50" value='<?=htmlspecialchars($dd_protocol ?? '', ENT_QUOTES)?>' title='Enter exact protocol name(s). Use quotes if entering a protocol with spaces or entering more than one protocol: "Task1" "Task 2" "Etc". Use multiple protocol names ONLY if you do not expect the protocols to occur in the same study'>
-						</td>
-						<td id="row<?=$neworder?>" style="border-top: 2px solid #999;">
-							<select class="ui fluid dropdown" name="dd_modality[<?=$neworder?>]">
-								<option value="">Modality...</option>
-							<?
-								$sqlstringA = "select * from modalities order by mod_desc";
-								$resultA = MySQLiQuery($sqlstringA,__FILE__,__LINE__);
-								while ($rowA = mysqli_fetch_array($resultA, MYSQLI_ASSOC)) {
-									$mod_code = $rowA['mod_code'];
-									$mod_desc = $rowA['mod_desc'];
-									
-									/* check if the modality table exists */
-									$seriestable = GetSeriesTableName($mod_code);
-									$numtables = 0;
-									if ($seriestable != '') {
-										$sqlstring2 = "select table_name from information_schema.tables where table_schema = ? and table_name = ?";
-										$stmt2 = mysqli_prepare($GLOBALS['linki'], $sqlstring2);
-										mysqli_stmt_bind_param($stmt2, 'ss', $GLOBALS['cfg']['mysqldatabase'], $seriestable);
-										$result2 = MySQLiBoundQuery($stmt2, __FILE__, __LINE__, $sqlstring2, [$GLOBALS['cfg']['mysqldatabase'], $seriestable]);
-										$numtables = mysqli_num_rows($result2);
-										mysqli_stmt_close($stmt2);
-									}
-									if ($numtables > 0) {
-									
-										/* if the table does exist, allow the user to search on it */
-										if ($mod_code == $dd_modality) {
-											$selected = "selected";
-										}
-										else {
-											$selected = "";
-										}
-										?>
-										<option value="<?=htmlspecialchars($mod_code, ENT_QUOTES)?>" <?=$selected?>><?=htmlspecialchars($mod_code)?></option>
-										<?
-									}
-								}
-							?>
-							</select>
-						</td>
-						<td style="border-top: 2px solid #999; border-bottom: 0px" class="left aligned optionToggler" data-prod-row="<?=$neworder?>">
-							<div class="ui accordion">
-								<div class="title">
-									<i class="dropdown icon"></i> Options
-								</div>
-								<div class="content">
-								</div>
-							</div>
-						</td>
-					</tr>
-					<tr class="optionRow<?=$neworder?>" style="display:none">
-						
-						<script>
-							$(document).ready(function() {
-								$('#studycriteria<?=$neworder?>').hide();
-								$('#numboldreps<?=$neworder?>').hide();
-								$('#behdirname<?=$neworder?>').hide();
-								$('#preserveseries<?=$neworder?>').hide();
-								
-								ShowHideOptions<?=$neworder?>();
-							});
-							
-							function ShowHideOptions<?=$neworder?>() {
-								
-								/* study criteria */
-								var element = document.getElementById('dd_datalevel<?=$neworder?>');
-								if (element.value == "subject") {
-									$('#studycriteria<?=$neworder?>').show();
-								}
-								else {
-									$('#studycriteria<?=$neworder?>').hide();
-								}
+					$seriestable = GetSeriesTableName($row['mod_code']);
+					if ($seriestable == '') continue;
+					$sqlstring = "select table_name from information_schema.tables where table_schema = ? and table_name = ?";
+					$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+					mysqli_stmt_bind_param($stmt, 'ss', $GLOBALS['cfg']['mysqldatabase'], $seriestable);
+					$result2 = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$GLOBALS['cfg']['mysqldatabase'], $seriestable]);
+					if (mysqli_num_rows($result2) > 0) { $datamodalities[] = $row['mod_code']; }
+					mysqli_stmt_close($stmt);
+				}
 
-								/* num bold reps */
-								var element2 = document.getElementById('dd_seriescriteria<?=$neworder?>');
-								if (element2.value == "usesizecriteria") {
-									$('#numboldreps<?=$neworder?>').show();
-								}
-								else {
-									$('#numboldreps<?=$neworder?>').hide();
-								}
-								
-								/* preserve series numbers, only used with series directories */
-								if (document.getElementById('dd_useseriesdirs<?=$neworder?>').checked) {
-									$('#preserveseries<?=$neworder?>').show();
-								}
-								else {
-									$('#preserveseries<?=$neworder?>').hide();
-								}
-
-								/* beh directory */
-								var element3 = document.getElementById('dd_behformat<?=$neworder?>');
-								if (element3.value == "behrootdir" || element3.value == "behseriesdir") {
-									$('#behdirname<?=$neworder?>').show();
-								}
-								else {
-									$('#behdirname<?=$neworder?>').hide();
-								}
-							}
-						</script>
-						
-						<td colspan="7" style="padding: 20px; border-top: 0px">
-							<div class="ui grid">
-								<div class="eight wide column">
-									<h3 class="ui blue header">Search criteria</h3>
-								
-									<div class="two fields">
-										<div class="field">
-											<label>Data source <i class="grey question outline circle icon" title="<b>Data Source - Should we search only within this study or search within the entire subject?</b><br>Analyses are run on the <u>study</u> level. If you want data from this <u>subject</u>, but the data was collected in a different study, select the Subject data level. For example, the subject has been scanned on three different dates but only one of them has a T1."></i></label>
-											<div class="ui fluid search selection dropdown">
-												<input type="hidden" name="dd_datalevel[<?=$neworder?>]" id="dd_datalevel<?=$neworder?>" onChange="ShowHideOptions<?=$neworder?>()" value="<?=htmlspecialchars($dd_datalevel ?? '', ENT_QUOTES)?>" onLoad="ShowHideOptions<?=$neworder?>()">
-												<div class="default text">Where to search for data?</div>
-												<i class="dropdown icon"></i>
-												<div class="menu">
-													<div class="item" data-value="study">Only this <b>study</b></div>
-													<div class="item" data-value="subject">The entire <b>subject</b></div>
-												</div>
-											</div>
-										</div>
-										
-										<div class="field" id="studycriteria<?=$neworder?>">
-											<label>Study criteria <i class="grey question outline circle icon" title="<b>Data Level</b><br>Only use this option to search for your data in another study (same subject)"></i></label>
-											<div class="ui fluid search selection dropdown">
-												<input type="hidden" name="dd_studyassoc[<?=$neworder?>]" value="<?=htmlspecialchars($dd_assoctype ?? '', ENT_QUOTES)?>">
-												<div class="default text">Which studies to search?</div>
-												<i class="dropdown icon"></i>
-												<div class="menu">
-													<div class="item" data-value="nearestintime">Search only the study <b>nearest in time</b></div>
-													<div class="item" data-value="samestudytype">Search only studies with the <b>same VisitType</b></div>
-													<div class="item" data-value="entiresubject">Search <b>all studies</b></div>
-												</div>
-											</div>
-										</div>
-									</div>
-									<div class="field">
-										<label>Image type <i class="grey question outline circle icon" title="Comma separated list of image types. Useful to differentiate intensity normalized vs non-normalized data on Siemens MRIs. For example <tt>ORIGINALPRIMARYMND</tt> or <tt>ORIGINAL/PRIMARY/M/ND/NORM</tt>"></i></label>
-										<input type="text" name="dd_imagetype[<?=$neworder?>]" value="<?=htmlspecialchars($dd_imagetype ?? '', ENT_QUOTES)?>">
-									</div>
-									<div class="two fields">
-										<div class="field">
-											<label>Series criteria <i class="grey question outline circle icon" title="<b>All</b> - All matching series will be downloaded<br><b>First</b> - Only the lowest numbered series will be downloaded<br><b>Last</b> - Only the highest numbered series will be downloaded<br><b>Largest</b> - Only one series with the most number of volumes or slices will be downloaded<br><b>Smallest</b> - Only one series with the least number of volumes or slices will be downloaded"></i></label>
-											<select name="dd_seriescriteria[<?=$neworder?>]" class="ui dropdown" id="dd_seriescriteria<?=$neworder?>" onChange="ShowHideOptions<?=$neworder?>()">
-												<option value="all" <? if ($dd_seriescriteria == "all") { echo "selected"; } ?>>All</option>
-												<option value="first" <? if ($dd_seriescriteria == "first") { echo "selected"; } ?>>First</option>
-												<option value="last" <? if ($dd_seriescriteria == "last") { echo "selected"; } ?>>Last</option>
-												<option value="largestsize" <? if ($dd_seriescriteria == "largestsize") { echo "selected"; } ?>>Largest</option>
-												<option value="smallestsize" <? if ($dd_seriescriteria == "smallestsize") { echo "selected"; } ?>>Smallest</option>
-												<option value="usesizecriteria" <? if ($dd_seriescriteria == "usesizecriteria") { echo "selected"; } ?>>Use num BOLD reps criteria</option>
-											</select>
-										</div>
-										<div class="field" id="numboldreps<?=$neworder?>">
-											<label>Number of BOLD reps <i class="grey question outline circle icon" title="<b>Must be an integer or a criteria:</b><ul><li><i>N</i> (exactly N)<li>> <i>N</i> (greater than)<li>>= <i>N</i> (greater than or equal to)<li>< <i>N</i> (less than)<li><= <i>N</i> (less than or equal to)<li>~ <i>N</i> (not)</ul>"></i></label>
-											<input type="text" name="dd_numboldreps[<?=$neworder?>]" value="<?=htmlspecialchars($dd_numboldreps ?? '', ENT_QUOTES)?>">
-										</div>
-									</div>
-								</div>
-								<div class="eight wide column">
-									<h3 class="ui blue header">Output format</h3>
-
-									<div class="field">
-										<label>Directory <i class="grey question outline circle icon" title="<b>Tip:</b> choose a directory called 'data/<i>taskname</i>'. If converting data or putting into a new directory structure, this data directory can be used as a staging area and can then be deleted later in your script"></i> <span class="tiny">Relative to analysis root</span></label>
-										<input type="text" name="dd_location[<?=$neworder?>]" size="30" value="<?=htmlspecialchars($dd_location ?? '', ENT_QUOTES)?>">
-									</div>
-									<div class="field">
-										<label>Data format</label>
-										<select name="dd_dataformat[<?=$neworder?>]" class="ui fluid dropdown">
-											<option value="native" <? if ($dd_dataformat == "native") { echo "selected"; } ?>>Native</option>
-											<option value="dicom" <? if ($dd_dataformat == "dicom") { echo "selected"; } ?>>DICOM</option>
-											<option value="nifti3d" <? if ($dd_dataformat == "nifti3d") { echo "selected"; } ?>>Nifti 3D</option>
-											<option value="nifti4d" <? if ($dd_dataformat == "nifti4d") { echo "selected"; } ?>>Nifti 4D</option>
-											<option value="analyze3d" <? if ($dd_dataformat == "analyze3d") { echo "selected"; } ?>>Analyze 3D</option>
-											<option value="analyze4d" <? if ($dd_dataformat == "analyze4d") { echo "selected"; } ?>>Analyze 4D</option>
-											<option value="bids" <? if ($dd_dataformat == "bids") { echo "selected"; } ?>>BIDS</option>
-										</select>
-									</div>
-									<div class="field">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_gzip[<?=$neworder?>]" value="1" <? if ($dd_gzip) {echo "checked";} ?>>
-											<label>g-zip</label>
-										</div>
-									</div>
-									<div class="field">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_useseriesdirs[<?=$neworder?>]" id="dd_useseriesdirs<?=$neworder?>" onChange="ShowHideOptions<?=$neworder?>()" value="1" <? if ($dd_useseries) {echo "checked";} ?>>
-											<label>Use series directories <i class="grey question outline circle icon" title="<b>Tip:</b> If you plan to download multiple series with the same name, you will want to use series directories. This option will place each series into its own directory (data/task/1, data/task/2, etc)"></i></label>
-										</div>
-									</div>
-									<div class="field" id="preserveseries<?=$neworder?>" style="margin-left: 25px">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_preserveseries[<?=$neworder?>]" value="1" <? if ($dd_preserveseries) {echo "checked";} ?>>
-											<label>Preserve series numbers <i class="grey question outline circle icon" title="If data is placed in a series directory, check this box to preserve the original series number. Otherwise the series number directories will be sequential starting at 1, regardless of the orignal series number"></i></label>
-										</div>
-									</div>
-									<div class="field">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_usephasedir[<?=$neworder?>]" value="1" <? if ($dd_usephasedir) {echo "checked";} ?>>
-											<label>Phase encoding direction <i class="grey question outline circle icon" title="<b>Phase Encoding Direction</b> If selected, it will write the data to a subdirectory corresponding to the acquired phase encoding direction: AP, PA, RL, LR, COL, ROW, unknownPE"></i></label>
-										</div>
-									</div>
-									<div class="field">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_behonly[<?=$neworder?>]" value="1" <? if ($dd_behonly) {echo "checked";} ?>>
-											<label>Download behavioral data only</label>
-										</div>
-									</div>
-									<div class="two fields">
-										<div class="field">
-											<label>Behavioral data directory format</label>
-											<select name="dd_behformat[<?=$neworder?>]" class="ui fluid dropdown" id="dd_behformat<?=$neworder?>" onChange="ShowHideOptions<?=$neworder?>()">
-												<option value="behnone" <? if ($dd_behformat == "behnone") { echo "selected"; } ?>>Don't download behavioral data</option>
-												<option value="behroot" <? if ($dd_behformat == "behroot") { echo "selected"; } ?>>Place in root (file.log)</option>
-												<option value="behrootdir" <? if ($dd_behformat == "behrootdir") { echo "selected"; } ?>>Place in directory in root (beh/file.log)</option>
-												<option value="behseries" <? if ($dd_behformat == "behseries") { echo "selected"; } ?>>Place in series (2/file.log)</option>
-												<option value="behseriesdir" <? if ($dd_behformat == "behseriesdir") { echo "selected"; } ?>>Place in directory in series (2/beh/file.log)</option>
-											</select>
-										</div>
-										<div class="field" id="behdirname<?=$neworder?>">
-											<label>Behavioral data directory name</label>
-											<input type="text" name="dd_behdir[<?=$neworder?>]" value="<?=htmlspecialchars($dd_behdir ?? '', ENT_QUOTES)?>">
-										</div>
-									</div>
-								</div>
-							</div>
-						</td>
-					</tr>
-					<?
+				/* display the saved data steps, sorted by order */
+				$neworder = 1;
+				$sqlstring = "select * from pipeline_data_def where pipeline_id = ? and pipeline_version = ? order by pdd_order + 0";
+				$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+				mysqli_stmt_bind_param($stmt, 'ii', $id, $version);
+				$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id, $version]);
+				while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+					DisplayDataStepRow($neworder, $row, $datamodalities);
 					$neworder++;
 				}
-				for ($ii=0;$ii<5;$ii++) {
+				mysqli_stmt_close($stmt);
 				?>
-					<tr class="row<?=$neworder?> ui top aligned">
-						<td style="border-top: 2px solid #999;" class="center aligned middle aligned">
-							<div class="ui checkbox">
-								<input type="checkbox" name="dd_enabled[<?=$neworder?>]" value="1"><label></label>
-							</div>
-						</td>
-						<td style="border-top: 2px solid #999;" class="center aligned middle aligned">
-							<div class="ui checkbox">
-								<input type="checkbox" name="dd_optional[<?=$neworder?>]" value="1"><label></label>
-							</div>
-						</td>
-						<td style="border-top: 2px solid #999;" class="center aligned middle aligned">
-							<div class="ui radio checkbox">
-								<input type="radio" name="dd_isprimary" value="<?=$neworder?>"><label></label>
-							</div>
-						</td>
-						<td style="border-top: 2px solid #999;">
-							<input type="text" name="dd_order[<?=$neworder?>]" value="<?=$neworder?>" size="2" maxlength="3">
-						</td>
-						<td style="border-top: 2px solid #999;">
-							<input type="text" name="dd_protocol[<?=$neworder?>]" size="50" title='Enter exact protocol name(s). Use quotes if entering a protocol with spaces or entering more than one protocol: "Task1" "Task 2" "Etc". Use multiple protocol names ONLY if you do not expect the protocols to occur in the same study'>
-						</td>
-						<td id="row<?=$neworder?>" style="border-top: 2px solid #999;">
-							<select class="ui fluid dropdown" name="dd_modality[<?=$neworder?>]">
-								<option value="">Modality...</option>
-							<?
-								$sqlstringA = "select * from modalities order by mod_desc";
-								$resultA = MySQLiQuery($sqlstringA,__FILE__,__LINE__);
-								while ($rowA = mysqli_fetch_array($resultA, MYSQLI_ASSOC)) {
-									$mod_code = $rowA['mod_code'];
-									$mod_desc = $rowA['mod_desc'];
-									
-									/* check if the modality table exists */
-									$seriestable = GetSeriesTableName($mod_code);
-									$numtables = 0;
-									if ($seriestable != '') {
-										$sqlstring2 = "select table_name from information_schema.tables where table_schema = ? and table_name = ?";
-										$stmt2 = mysqli_prepare($GLOBALS['linki'], $sqlstring2);
-										mysqli_stmt_bind_param($stmt2, 'ss', $GLOBALS['cfg']['mysqldatabase'], $seriestable);
-										$result2 = MySQLiBoundQuery($stmt2, __FILE__, __LINE__, $sqlstring2, [$GLOBALS['cfg']['mysqldatabase'], $seriestable]);
-										$numtables = mysqli_num_rows($result2);
-										mysqli_stmt_close($stmt2);
-									}
-									if ($numtables > 0) {
-										?>
-										<option value="<?=htmlspecialchars($mod_code, ENT_QUOTES)?>"><?=htmlspecialchars($mod_code)?></option>
-										<?
-									}
-								}
-							?>
-							</select>
-						</td>
-						<td style="border-top: 2px solid #999; border-bottom: 0px" class="left aligned optionToggler" data-prod-row="<?=$neworder?>">
-							<div class="ui accordion">
-								<div class="title">
-									<i class="dropdown icon"></i> Options
-								</div>
-								<div class="content">
-								</div>
-							</div>
-						</td>
-					</tr>
-					<tr class="optionRow<?=$neworder?>" style="display:none">
-						
-						<script>
-							$(document).ready(function() {
-								$('#studycriteria<?=$neworder?>').hide();
-								$('#numboldreps<?=$neworder?>').hide();
-								$('#behdirname<?=$neworder?>').hide();
-								$('#preserveseries<?=$neworder?>').hide();
-							});
-							
-							function ShowHideOptions<?=$neworder?>() {
-								
-								/* study criteria */
-								var element = document.getElementById('dd_datalevel<?=$neworder?>');
-								if (element.value == "subject") {
-									$('#studycriteria<?=$neworder?>').show();
-								}
-								else {
-									$('#studycriteria<?=$neworder?>').hide();
-								}
-
-								/* num bold reps */
-								var element2 = document.getElementById('dd_seriescriteria<?=$neworder?>');
-								if (element2.value == "usesizecriteria") {
-									$('#numboldreps<?=$neworder?>').show();
-								}
-								else {
-									$('#numboldreps<?=$neworder?>').hide();
-								}
-								
-								/* preserve series numbers, only used with series directories */
-								if (document.getElementById('dd_useseriesdirs<?=$neworder?>').checked) {
-									$('#preserveseries<?=$neworder?>').show();
-								}
-								else {
-									$('#preserveseries<?=$neworder?>').hide();
-								}
-
-								/* beh directory */
-								var element3 = document.getElementById('dd_behformat<?=$neworder?>');
-								if (element3.value == "behrootdir" || element3.value == "behseriesdir") {
-									$('#behdirname<?=$neworder?>').show();
-								}
-								else {
-									$('#behdirname<?=$neworder?>').hide();
-								}
-							}
-						</script>
-						
-						<td colspan="7" style="padding: 20px; border-top: 0px">
-							<div class="ui grid">
-								<div class="eight wide column">
-									<h3 class="ui blue header">Search criteria</h3>
-								
-									<div class="two fields">
-										<div class="field">
-											<label>Data source <i class="grey question outline circle icon" title="<b>Data Source - Should we search only within this study or search within the entire subject?</b><br>Analyses are run on the <u>study</u> level. If you want data from this <u>subject</u>, but the data was collected in a different study, select the Subject data level. For example, the subject has been scanned on three different dates but only one of them has a T1."></i></label>
-											<div class="ui fluid search selection dropdown">
-												<input type="hidden" name="dd_datalevel[<?=$neworder?>]" id="dd_datalevel<?=$neworder?>" onChange="ShowHideOptions<?=$neworder?>()">
-												<div class="default text">Where to search for data?</div>
-												<i class="dropdown icon"></i>
-												<div class="menu">
-													<div class="item" data-value="study">Only this <b>study</b></div>
-													<div class="item" data-value="subject">The entire <b>subject</b></div>
-												</div>
-											</div>
-										</div>
-										
-										<div class="field" id="studycriteria<?=$neworder?>">
-											<label>Study criteria <i class="grey question outline circle icon" title="<b>Data Level</b><br>Only use this option to search for your data in another study (same subject)"></i></label>
-											<div class="ui fluid search selection dropdown">
-												<input type="hidden" name="dd_studyassoc[<?=$neworder?>]">
-												<div class="default text">Which studies to search?</div>
-												<i class="dropdown icon"></i>
-												<div class="menu">
-													<div class="item" data-value="nearestintime">Search only the study <b>nearest in time</b></div>
-													<div class="item" data-value="samestudytype">Search only studies with the <b>same VisitType</b></div>
-													<div class="item" data-value="entiresubject">Search <b>all studies</b></div>
-												</div>
-											</div>
-										</div>
-									</div>
-									<div class="field">
-										<label>Image type <i class="grey question outline circle icon" title="Comma separated list of image types. Useful to differentiate intensity normalized vs non-normalized data on Siemens MRIs. For example <tt>ORIGINALPRIMARYMND</tt> or <tt>ORIGINAL/PRIMARY/M/ND/NORM</tt>"></i></label>
-										<input type="text" name="dd_imagetype[<?=$neworder?>]">
-									</div>
-									<div class="two fields">
-										<div class="field">
-											<label>Series criteria <i class="grey question outline circle icon" title="<b>All</b> - All matching series will be downloaded<br><b>First</b> - Only the lowest numbered series will be downloaded<br><b>Last</b> - Only the highest numbered series will be downloaded<br><b>Largest</b> - Only one series with the most number of volumes or slices will be downloaded<br><b>Smallest</b> - Only one series with the least number of volumes or slices will be downloaded"></i></label>
-											<select name="dd_seriescriteria[<?=$neworder?>]" class="ui dropdown" id="dd_seriescriteria<?=$neworder?>" onChange="ShowHideOptions<?=$neworder?>()">
-												<option value="all">All</option>
-												<option value="first">First</option>
-												<option value="last">Last</option>
-												<option value="largestsize">Largest</option>
-												<option value="smallestsize">Smallest</option>
-												<option value="usesizecriteria">Use num BOLD reps criteria</option>
-											</select>
-										</div>
-										<div class="field" id="numboldreps<?=$neworder?>">
-											<label>Number of BOLD reps <i class="grey question outline circle icon" title="<b>Must be an integer or a criteria:</b><ul><li><i>N</i> (exactly N)<li>> <i>N</i> (greater than)<li>>= <i>N</i> (greater than or equal to)<li>< <i>N</i> (less than)<li><= <i>N</i> (less than or equal to)<li>~ <i>N</i> (not)</ul>"></i></label>
-											<input type="text" name="dd_numboldreps[<?=$neworder?>]">
-										</div>
-									</div>
-								</div>
-								<div class="eight wide column">
-									<h3 class="ui blue header">Output format</h3>
-
-									<div class="field">
-										<label>Directory <i class="grey question outline circle icon" title="<b>Tip:</b> choose a directory called 'data/<i>taskname</i>'. If converting data or putting into a new directory structure, this data directory can be used as a staging area and can then be deleted later in your script"></i> <span class="tiny">Relative to analysis root</span></label>
-										<input type="text" name="dd_location[<?=$neworder?>]" size="30">
-									</div>
-									<div class="field">
-										<label>Data format</label>
-										<select name="dd_dataformat[<?=$neworder?>]" class="ui fluid dropdown">
-											<option value="native">Native</option>
-											<option value="dicom">DICOM</option>
-											<option value="nifti3d">Nifti 3D</option>
-											<option value="nifti4d">Nifti 4D</option>
-											<option value="analyze3d">Analyze 3D</option>
-											<option value="analyze4d">Analyze 4D</option>
-											<option value="bids">BIDS</option>
-										</select>
-									</div>
-									<div class="field">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_gzip[<?=$neworder?>]" value="1">
-											<label>g-zip</label>
-										</div>
-									</div>
-									<div class="field">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_useseriesdirs[<?=$neworder?>]" id="dd_useseriesdirs<?=$neworder?>" onChange="ShowHideOptions<?=$neworder?>()" value="1">
-											<label>Use series directories <i class="grey question outline circle icon" title="<b>Tip:</b> If you plan to download multiple series with the same name, you will want to use series directories. This option will place each series into its own directory (data/task/1, data/task/2, etc)"></i></label>
-										</div>
-									</div>
-									<div class="field" id="preserveseries<?=$neworder?>" style="margin-left: 25px">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_preserveseries[<?=$neworder?>]" value="1">
-											<label>Preserve series numbers <i class="grey question outline circle icon" title="If data is placed in a series directory, check this box to preserve the original series number. Otherwise the series number directories will be sequential starting at 1, regardless of the orignal series number"></i></label>
-										</div>
-									</div>
-									<div class="field">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_usephasedir[<?=$neworder?>]" value="1">
-											<label>Phase encoding direction <i class="grey question outline circle icon" title="<b>Phase Encoding Direction</b> If selected, it will write the data to a subdirectory corresponding to the acquired phase encoding direction: AP, PA, RL, LR, COL, ROW, unknownPE"></i></label>
-										</div>
-									</div>
-									<div class="field">
-										<div class="ui checkbox">
-											<input type="checkbox" name="dd_behonly[<?=$neworder?>]" value="1">
-											<label>Download behavioral data only</label>
-										</div>
-									</div>
-									<div class="two fields">
-										<div class="field">
-											<label>Behavioral data directory format</label>
-											<select name="dd_behformat[<?=$neworder?>]" class="ui fluid dropdown" id="dd_behformat<?=$neworder?>" onChange="ShowHideOptions<?=$neworder?>()">
-												<option value="behnone">Don't download behavioral data</option>
-												<option value="behroot">Place in root (file.log)</option>
-												<option value="behrootdir">Place in directory in root (beh/file.log)</option>
-												<option value="behseries">Place in series (2/file.log)</option>
-												<option value="behseriesdir">Place in directory in series (2/beh/file.log)</option>
-											</select>
-										</div>
-										<div class="field" id="behdirname<?=$neworder?>">
-											<label>Behavioral data directory name</label>
-											<input type="text" name="dd_behdir[<?=$neworder?>]">
-										</div>
-									</div>
-								</div>
-							</div>
-						</td>
-					</tr>
-					<? $neworder++; ?>
-					<? } ?>
+					<tfoot id="datastepAddRow" class="full-width">
+						<tr>
+							<th colspan="8" class="center aligned">
+								<button type="button" class="ui circular basic green icon button" onClick="AddDataStep()" title="Add a data step"><i class="plus icon"></i></button>
+							</th>
+						</tr>
+					</tfoot>
 				</table>
+				<!-- a blank data step, copied by AddDataStep(). Not part of the form until it is added -->
+				<template id="datastepTemplate"><? DisplayDataStepRow('__IDX__', array(), $datamodalities); ?></template>
 
 				<style>
 					#exportTreePanel { position: sticky; top: 10px; max-height: 95vh; overflow: auto; }
@@ -3459,7 +3033,7 @@
 							<tr><td class="pipelinevariable" onclick="insertText('{uidstudynums_groupname}');" title="Space separated list of uidstudynums for the group specified">{uidstudynums_groupname}</td></tr>
 							<tr><td class="pipelinevariable" onclick="insertText('{NOLOG}');" title="Insert in the comment and the line will not be logged. Useful if the command is using the > or >> operators to write to a file">{NOLOG}</td></tr>
 							<tr><td class="pipelinevariable" onclick="insertText('{NOCHECKIN}');" title="Insert in the comment and the step will not be reported. Useful for command line for-loops">{NOCHECKIN}</td></tr>
-							<tr><td class="pipelinevariable" onclick="insertText('{PROFILE}');" title="Enable profiling (measure RAM, CPU, disk IO usage) for this step using the <tt>time<tt> command. Will not work with certain linux commands such as <tt>export, for, while</tt>, etc">{PROFILE}</td></tr>
+							<tr><td class="htmltip pipelinevariable" onclick="insertText('{PROFILE}');" title="Enable profiling (measure RAM, CPU, disk IO usage) for this step using the <tt>time</tt> command. Will not work with certain linux commands such as <tt>export, for, while</tt>, etc">{PROFILE}</td></tr>
 							<tr><td style="border-top: solid 1px #666" title="Expands to first file found with extenstion. Replace ext with the extension"><tt>{first_ext_file}</tt> (deprecated)</td></tr>
 							<tr><td title="Finds first file with extension"><tt>{first_n_ext_files}</tt> (deprecated)</td></tr>
 							<tr><td title="Finds last file (alphabetically) with extension"><tt>{last_ext_file}</tt> (deprecated)</td></tr>
@@ -4004,6 +3578,193 @@
 	}
 
 	
+	/* -------------------------------------------- */
+	/* ------- DisplayDataStepRow ----------------- */
+	/* -------------------------------------------- */
+	/* one data step in the pipeline form's Data section: a tbody holding the main row and its
+	   (hidden) options row. $n is the index used in the posted dd_*[] arrays, or '__IDX__' for the
+	   blank template that AddDataStep() copies. $r is a pipeline_data_def row, or an empty array */
+	function DisplayDataStepRow($n, $r, $modalities) {
+		$n = htmlspecialchars((string)$n, ENT_QUOTES);
+		$v = function($col) use ($r) { return htmlspecialchars((string)($r[$col] ?? ''), ENT_QUOTES); };
+		$checked = function($col) use ($r) { return (($r[$col] ?? 0) ? "checked" : ""); };
+		$selected = function($col, $val) use ($r) { return ((($r[$col] ?? '') == $val) ? "selected" : ""); };
+		$tdstyle = 'style="border-top: 2px solid #999;"';
+		?>
+		<tbody class="datastep">
+			<tr class="row<?=$n?> ui top aligned">
+				<td <?=$tdstyle?> class="center aligned middle aligned">
+					<div class="ui checkbox">
+						<input type="checkbox" name="dd_enabled[<?=$n?>]" value="1" <?=$checked('pdd_enabled')?>><label></label>
+					</div>
+				</td>
+				<td <?=$tdstyle?> class="center aligned middle aligned">
+					<div class="ui checkbox">
+						<input type="checkbox" name="dd_optional[<?=$n?>]" value="1" <?=$checked('pdd_optional')?>><label></label>
+					</div>
+				</td>
+				<td <?=$tdstyle?> class="center aligned middle aligned">
+					<div class="ui radio checkbox">
+						<input type="radio" name="dd_isprimary" value="<?=$n?>" <?=$checked('pdd_isprimaryprotocol')?>><label></label>
+					</div>
+				</td>
+				<td <?=$tdstyle?> class="center aligned middle aligned">
+					<input type="text" name="dd_order[<?=$n?>]" size="2" maxlength="3" value="<?=$n?>">
+				</td>
+				<td <?=$tdstyle?> class="center aligned middle aligned">
+					<input type="text" name="dd_protocol[<?=$n?>]" size="50" value="<?=$v('pdd_protocol')?>" title='Enter exact protocol name(s). Use quotes if entering a protocol with spaces or entering more than one protocol: "Task1" "Task 2" "Etc". Use multiple protocol names ONLY if you do not expect the protocols to occur in the same study'>
+				</td>
+				<td <?=$tdstyle?>>
+					<select class="ui fluid dropdown" name="dd_modality[<?=$n?>]">
+						<option value="">Modality...</option>
+						<? foreach ($modalities as $mod_code) { ?>
+						<option value="<?=htmlspecialchars($mod_code, ENT_QUOTES)?>" <?=$selected('pdd_modality', $mod_code)?>><?=htmlspecialchars($mod_code)?></option>
+						<? } ?>
+					</select>
+				</td>
+				<td style="border-top: 2px solid #999; border-bottom: 0px" class="left aligned optionToggler" data-prod-row="<?=$n?>">
+					<div class="ui accordion">
+						<div class="title">
+							<i class="dropdown icon"></i> Options
+						</div>
+						<div class="content">
+						</div>
+					</div>
+				</td>
+				<td <?=$tdstyle?> class="center aligned middle aligned collapsing">
+					<i class="red link trash alternate outline icon" onClick="RemoveDataStep(this)" title="Remove this data step"></i>
+				</td>
+			</tr>
+			<tr class="optionRow<?=$n?>" style="display:none">
+				<td colspan="8" style="padding: 20px; border-top: 0px">
+					<div class="ui grid">
+						<div class="eight wide column">
+							<h3 class="ui blue header">Search criteria</h3>
+
+							<div class="two fields">
+								<div class="field">
+									<label>Data source <i class="htmltip grey question outline circle icon" title="<b>Data Source - Should we search only within this study or search within the entire subject?</b><br>Analyses are run on the <u>study</u> level. If you want data from this <u>subject</u>, but the data was collected in a different study, select the Subject data level. For example, the subject has been scanned on three different dates but only one of them has a T1."></i></label>
+									<div class="ui fluid search selection dropdown">
+										<input type="hidden" name="dd_datalevel[<?=$n?>]" onChange="ShowHideDataOptions(this)" value="<?=(($v('pdd_level') != '') ? $v('pdd_level') : 'study')?>">
+										<div class="default text">Where to search for data?</div>
+										<i class="dropdown icon"></i>
+										<div class="menu">
+											<div class="item" data-value="study">Only this <b>study</b></div>
+											<div class="item" data-value="subject">The entire <b>subject</b></div>
+										</div>
+									</div>
+								</div>
+
+								<div class="field dd-studycriteria">
+									<label>Study criteria <i class="htmltip grey question outline circle icon" title="<b>Data Level</b><br>Only use this option to search for your data in another study (same subject)"></i></label>
+									<div class="ui fluid search selection dropdown">
+										<input type="hidden" name="dd_studyassoc[<?=$n?>]" value="<?=$v('pdd_assoctype')?>">
+										<div class="default text">Which studies to search?</div>
+										<i class="dropdown icon"></i>
+										<div class="menu">
+											<div class="item" data-value="nearestintime">Search only the study <b>nearest in time</b></div>
+											<div class="item" data-value="samestudytype">Search only studies with the <b>same VisitType</b></div>
+											<div class="item" data-value="entiresubject">Search <b>all studies</b></div>
+										</div>
+									</div>
+								</div>
+							</div>
+							<div class="field">
+								<label>Image type <i class="htmltip grey question outline circle icon" title="Comma separated list of image types. Useful to differentiate intensity normalized vs non-normalized data on Siemens MRIs. For example <tt>ORIGINALPRIMARYMND</tt> or <tt>ORIGINAL/PRIMARY/M/ND/NORM</tt>"></i></label>
+								<input type="text" name="dd_imagetype[<?=$n?>]" value="<?=$v('pdd_imagetype')?>">
+							</div>
+							<div class="two fields">
+								<div class="field">
+									<label>Series criteria <i class="htmltip grey question outline circle icon" title="<b>All</b> - All matching series will be downloaded<br><b>First</b> - Only the lowest numbered series will be downloaded<br><b>Last</b> - Only the highest numbered series will be downloaded<br><b>Largest</b> - Only one series with the most number of volumes or slices will be downloaded<br><b>Smallest</b> - Only one series with the least number of volumes or slices will be downloaded"></i></label>
+									<select name="dd_seriescriteria[<?=$n?>]" class="ui dropdown" onChange="ShowHideDataOptions(this)">
+										<option value="all" <?=$selected('pdd_seriescriteria', 'all')?>>All</option>
+										<option value="first" <?=$selected('pdd_seriescriteria', 'first')?>>First</option>
+										<option value="last" <?=$selected('pdd_seriescriteria', 'last')?>>Last</option>
+										<option value="largestsize" <?=$selected('pdd_seriescriteria', 'largestsize')?>>Largest</option>
+										<option value="smallestsize" <?=$selected('pdd_seriescriteria', 'smallestsize')?>>Smallest</option>
+										<option value="usesizecriteria" <?=$selected('pdd_seriescriteria', 'usesizecriteria')?>>Use num BOLD reps criteria</option>
+									</select>
+								</div>
+								<div class="field dd-numboldreps">
+									<label>Number of BOLD reps <i class="htmltip grey question outline circle icon" title="<b>Must be an integer or a criteria:</b><ul><li><i>N</i> (exactly N)<li>> <i>N</i> (greater than)<li>>= <i>N</i> (greater than or equal to)<li>< <i>N</i> (less than)<li><= <i>N</i> (less than or equal to)<li>~ <i>N</i> (not)</ul>"></i></label>
+									<input type="text" name="dd_numboldreps[<?=$n?>]" value="<?=$v('pdd_numboldreps')?>">
+								</div>
+							</div>
+						</div>
+						<div class="eight wide column">
+							<h3 class="ui blue header">Output format</h3>
+
+							<div class="field">
+								<label>Directory <i class="htmltip grey question outline circle icon" title="<b>Tip:</b> choose a directory called 'data/<i>taskname</i>'. If converting data or putting into a new directory structure, this data directory can be used as a staging area and can then be deleted later in your script"></i> <span class="tiny">Relative to analysis root</span></label>
+								<input type="text" name="dd_location[<?=$n?>]" size="30" value="<?=$v('pdd_location')?>">
+							</div>
+							<div class="field">
+								<label>Data format</label>
+								<select name="dd_dataformat[<?=$n?>]" class="ui fluid dropdown">
+									<option value="native" <?=$selected('pdd_dataformat', 'native')?>>Native</option>
+									<option value="dicom" <?=$selected('pdd_dataformat', 'dicom')?>>DICOM</option>
+									<option value="nifti3d" <?=$selected('pdd_dataformat', 'nifti3d')?>>Nifti 3D</option>
+									<option value="nifti4d" <?=$selected('pdd_dataformat', 'nifti4d')?>>Nifti 4D</option>
+									<option value="analyze3d" <?=$selected('pdd_dataformat', 'analyze3d')?>>Analyze 3D</option>
+									<option value="analyze4d" <?=$selected('pdd_dataformat', 'analyze4d')?>>Analyze 4D</option>
+									<option value="bids" <?=$selected('pdd_dataformat', 'bids')?>>BIDS</option>
+								</select>
+							</div>
+							<div class="field">
+								<div class="ui checkbox">
+									<input type="checkbox" name="dd_gzip[<?=$n?>]" value="1" <?=$checked('pdd_gzip')?>>
+									<label>g-zip</label>
+								</div>
+							</div>
+							<div class="field">
+								<div class="ui checkbox">
+									<input type="checkbox" name="dd_useseriesdirs[<?=$n?>]" onChange="ShowHideDataOptions(this)" value="1" <?=$checked('pdd_useseries')?>>
+									<label>Use series directories <i class="htmltip grey question outline circle icon" title="<b>Tip:</b> If you plan to download multiple series with the same name, you will want to use series directories. This option will place each series into its own directory (data/task/1, data/task/2, etc)"></i></label>
+								</div>
+							</div>
+							<div class="field dd-preserveseries" style="margin-left: 25px">
+								<div class="ui checkbox">
+									<input type="checkbox" name="dd_preserveseries[<?=$n?>]" value="1" <?=$checked('pdd_preserveseries')?>>
+									<label>Preserve series numbers <i class="grey question outline circle icon" title="If data is placed in a series directory, check this box to preserve the original series number. Otherwise the series number directories will be sequential starting at 1, regardless of the orignal series number"></i></label>
+								</div>
+							</div>
+							<div class="field">
+								<div class="ui checkbox">
+									<input type="checkbox" name="dd_usephasedir[<?=$n?>]" value="1" <?=$checked('pdd_usephasedir')?>>
+									<label>Phase encoding direction <i class="htmltip grey question outline circle icon" title="<b>Phase Encoding Direction</b> If selected, it will write the data to a subdirectory corresponding to the acquired phase encoding direction: AP, PA, RL, LR, COL, ROW, unknownPE"></i></label>
+								</div>
+							</div>
+							<div class="field">
+								<div class="ui checkbox">
+									<input type="checkbox" name="dd_behonly[<?=$n?>]" value="1" <?=$checked('pdd_behonly')?>>
+									<label>Download behavioral data only</label>
+								</div>
+							</div>
+							<div class="two fields">
+								<div class="field">
+									<label>Behavioral data directory format</label>
+									<select name="dd_behformat[<?=$n?>]" class="ui fluid dropdown" onChange="ShowHideDataOptions(this)">
+										<option value="behnone" <?=$selected('pdd_behformat', 'behnone')?>>Don't download behavioral data</option>
+										<option value="behroot" <?=$selected('pdd_behformat', 'behroot')?>>Place in root (file.log)</option>
+										<option value="behrootdir" <?=$selected('pdd_behformat', 'behrootdir')?>>Place in directory in root (beh/file.log)</option>
+										<option value="behseries" <?=$selected('pdd_behformat', 'behseries')?>>Place in series (2/file.log)</option>
+										<option value="behseriesdir" <?=$selected('pdd_behformat', 'behseriesdir')?>>Place in directory in series (2/beh/file.log)</option>
+									</select>
+								</div>
+								<div class="field dd-behdirname">
+									<label>Behavioral data directory name</label>
+									<input type="text" name="dd_behdir[<?=$n?>]" value="<?=$v('pdd_behdir')?>">
+								</div>
+							</div>
+						</div>
+					</div>
+				</td>
+			</tr>
+		</tbody>
+		<?
+	}
+
+
 	/* -------------------------------------------- */
 	/* ------- DisplayVersion --------------------- */
 	/* -------------------------------------------- */
@@ -4720,9 +4481,9 @@
 			<? if (($info['pipelinegroup'] == '') || ($level > 1)) { ?>
 			<td valign="top" align="left" class="<?=$class?>">&nbsp;</td>
 			<? } else { ?>
-			<td valign="top" align="left" class="<?=$class?>" title="<img border=1 src='data:image/png;base64,<?=htmlspecialchars($imgdata[$info['pipelinegroup']] ?? '', ENT_QUOTES)?>'>"><?=htmlspecialchars($info['pipelinegroup'] ?? '')?></td>
+			<td valign="top" align="left" class="<?=$class?>"><?=htmlspecialchars($info['pipelinegroup'] ?? '')?></td>
 			<? } ?>
-			<td valign="top" style="padding-left: <?=($level-1)*10?>;" class="<?=$class?>" title="<b><?=htmlspecialchars($info['title'] ?? '', ENT_QUOTES)?></b> &nbsp; <?=htmlspecialchars($info['desc'] ?? '', ENT_QUOTES)?>"><? if ($level > 1) { echo "<i class='clockwise rotated grey level up alternate icon'></i>"; } ?><a href="pipelines.php?action=editpipeline&id=<?=(int)$info['id']?>" style="font-size:11pt"><?=htmlspecialchars($info['title'] ?? '')?></a> <? PipelineFavoriteStar($info['id'], $info['favorite'] ?? false); ?> &nbsp; <span class="tiny">v<?=(int)$info['version']?></span><? if ($showerrors && ($info['adminid'] == (int)$GLOBALS['userid']) && (($info['numerror'] ?? 0) > 0)) { ?> &nbsp; <a href="analysis.php?action=viewanalyses&id=<?=(int)$info['id']?>&searchstatus=error" class="ui mini red label" title="View analyses in the error state"><i class="exclamation circle icon"></i><?=(int)$info['numerror']?> error<?=($info['numerror'] == 1 ? '' : 's')?></a><? } ?></td>
+			<td valign="top" style="padding-left: <?=($level-1)*10?>;" class="htmltip <?=$class?>" title="<b><?=HtmlTipEscape($info['title'] ?? '')?></b> &nbsp; <?=HtmlTipEscape($info['desc'] ?? '')?>"><? if ($level > 1) { echo "<i class='clockwise rotated grey level up alternate icon'></i>"; } ?><a href="pipelines.php?action=editpipeline&id=<?=(int)$info['id']?>" style="font-size:11pt"><?=htmlspecialchars($info['title'] ?? '')?></a> <? PipelineFavoriteStar($info['id'], $info['favorite'] ?? false); ?> &nbsp; <span class="tiny">v<?=(int)$info['version']?></span><? if ($showerrors && ($info['adminid'] == (int)$GLOBALS['userid']) && (($info['numerror'] ?? 0) > 0)) { ?> &nbsp; <a href="analysis.php?action=viewanalyses&id=<?=(int)$info['id']?>&searchstatus=error" class="ui mini red label" title="View analyses in the error state"><i class="exclamation circle icon"></i><?=(int)$info['numerror']?> error<?=($info['numerror'] == 1 ? '' : 's')?></a><? } ?></td>
 			<td valign="top" align="right"><?=(int)$info['level']?></td>
 			<td valign="top"><?=htmlspecialchars($info['creatorusername'] ?? '')?></td>
 			<td valign="top" align="left" style="background-color: <?=$bgcolor?>; <? if (!$info['isenabled']) echo "color: gray"; ?>">
@@ -4734,7 +4495,7 @@
 						PostActionButton("pipelines.php", array('action' => 'enable', 'returnpage' => 'home', 'id' => (int)$info['id']), '<i class="red toggle off icon"></i>', '', '', 'Disabled. Click to enable');
 					}
 				?>
-				<span title="<b>Last message:</b> <?=htmlspecialchars($info['message'] ?? '', ENT_QUOTES)?><br><b>Last check:</b> <?=htmlspecialchars($info['lastcheck'] ?? '', ENT_QUOTES)?>">
+				<span class="htmltip" title="<b>Last message:</b> <?=HtmlTipEscape($info['message'] ?? '')?><br><b>Last check:</b> <?=HtmlTipEscape($info['lastcheck'] ?? '')?>">
 				<? if ($info['status'] == 'running') { ?><b>Running</b> &nbsp; <? PostActionButton("pipelines.php", array('action' => 'reset', 'id' => (int)$info['id']), 'reset', 'ui orange basic small button'); ?><? } else { echo htmlspecialchars($dispstatus ?? ''); }  ?>
 				</span>
 			</td>
@@ -4794,7 +4555,7 @@
 		
 		?>
 		<tr style="color: <?=$fontcolor?>">
-			<td valign="top" style="padding-left: <?=($level-1)*20?>;" class="<?=$class?>" title="<b><?=htmlspecialchars($info['title'] ?? '', ENT_QUOTES)?></b> &nbsp; <?=htmlspecialchars($info['desc'] ?? '', ENT_QUOTES)?>"><? if ($level > 1) { echo "&#9495;&nbsp;"; } ?><a href="pipelines.php?action=editpipeline&id=<?=(int)$info['id']?>" style="font-size:11pt"><?=htmlspecialchars($info['title'] ?? '')?></a> &nbsp; <span class="tiny">v<?=(int)$info['version']?></span></td>
+			<td valign="top" style="padding-left: <?=($level-1)*20?>;" class="htmltip <?=$class?>" title="<b><?=HtmlTipEscape($info['title'] ?? '')?></b> &nbsp; <?=HtmlTipEscape($info['desc'] ?? '')?>"><? if ($level > 1) { echo "&#9495;&nbsp;"; } ?><a href="pipelines.php?action=editpipeline&id=<?=(int)$info['id']?>" style="font-size:11pt"><?=htmlspecialchars($info['title'] ?? '')?></a> &nbsp; <span class="tiny">v<?=(int)$info['version']?></span></td>
 			<td valign="top"><?=htmlspecialchars($info['creatorusername'] ?? '')?>
 			<td valign="top" align="right" style="font-size:8pt; background-color: <?=$usagecolor?>"><?=$usage_f?></td>
 			<td valign="top" align="right" style="font-size:8pt; background-color: <?=$netcolor?>; border: 1px solid #666"><?=$netusage_f?></td>

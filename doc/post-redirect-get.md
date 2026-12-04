@@ -18,6 +18,7 @@ for the reference implementation.
 | `admin.php` | 2 | ✅ |
 | `adminaudits.php` | 3 | ✅ |
 | `admindicomae.php` | 2 | ✅ |
+| `admindownloads.php` | 7 | ✅ |
 | `adminemail.php` | 1 | ✅ |
 | `admininstances.php` | 2 | ✅ |
 | `adminmodalities.php` | 2 | ✅ |
@@ -62,7 +63,7 @@ for the reference implementation.
 | `nda.php` | 3 | ✅ |
 | `nonimaging.php` | 1 | ✅ |
 | `observations.php` | 2 | ✅ |
-| `packages.php` | 19 | ✅ |
+| `packages.php` | 20 | ✅ |
 | `pipelinecontainers.php` | 2 | ✅ |
 | `pipelines.php` | 4 | ✅ |
 | `projectchecklist.php` | 3 | ✅ |

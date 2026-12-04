@@ -1185,6 +1185,91 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- ReplaceRedesignedTables ------------ */
+	/* -------------------------------------------- */
+	/* Some table names were reused for a completely different design. UpgradeDatabase() only adds and
+	 * changes columns, so it would keep the old columns and rows. Each table listed here is checked for
+	 * a column that only the OLD design has. If the column is there, the table is renamed to
+	 * deprecated_<table> (kept, not dropped) and UpgradeDatabase() then creates the new table from the
+	 * schema file. Once replaced, the marker column is gone, so running the upgrade again does nothing.
+	 *
+	 * The marker column must not exist in the new design of the table.
+	 *
+	 * Returns array($replaced, $errors). $replaced lists the tables that were renamed (or, in debug
+	 * mode, would be). If any $errors are returned, no tables were renamed. */
+	function ReplaceRedesignedTables($linki, $database, $debug) {
+		/* table => column that only the old design has */
+		$replacedtables = array(
+			'public_datasets'  => 'publicdataset_createdby',
+			'public_downloads' => 'pd_id',
+		);
+
+		$replaced = array();
+		$errors = array();
+		$renames = array();
+
+		/* check every table before renaming any, so a problem with one leaves the database unchanged */
+		foreach ($replacedtables as $table => $markercol) {
+			$sqlstring = "select column_name from information_schema.columns where table_schema = ? and table_name = ? and column_name = ?";
+			$stmt = mysqli_prepare($linki, $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'sss', $database, $table, $markercol);
+			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
+			$isold = ($result && (mysqli_num_rows($result) > 0));
+			mysqli_stmt_close($stmt);
+			if (!$isold) {
+				continue; /* missing, or already the new design */
+			}
+
+			$newname = "deprecated_$table";
+			$sqlstring = "select table_name from information_schema.tables where table_schema = ? and table_name = ?";
+			$stmt = mysqli_prepare($linki, $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'ss', $database, $newname);
+			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
+			$targetexists = ($result && (mysqli_num_rows($result) > 0));
+			mysqli_stmt_close($stmt);
+			if ($targetexists) {
+				$errors[] = "Table [$table] has the old design and must be replaced, but [$newname] already exists. Rename or drop [$newname], then run the database setup again";
+				continue;
+			}
+
+			$renames[$table] = $newname;
+		}
+
+		if (count($errors) > 0) {
+			foreach ($errors as $e) {
+				echo "<span class='ui red text'>$e</span><br>";
+			}
+			return array(array(), $errors);
+		}
+
+		if (count($renames) == 0) {
+			return array(array(), array());
+		}
+
+		$undo = array();
+		foreach ($renames as $table => $newname) {
+			/* identifiers come from the list above, not from user input */
+			echo "Table <tt class='e'>$table</tt> has an old design that was replaced. " . ($debug ? "Would rename" : "Renaming") . " it to <tt>$newname</tt>; the new table will be created from the schema<br>";
+			$e = SQLQuery("RENAME TABLE `$table` TO `$newname`", $debug, __FILE__, __LINE__);
+			if ($e != "") {
+				$errors[] = $e;
+				echo "<span class='ui red text'>Error renaming <tt>$table</tt>: " . htmlspecialchars($e) . "</span><br>";
+				break; /* stop, so the upgrade doesn't alter a table that should have been replaced */
+			}
+			$replaced[] = $table;
+			$undo[] = "RENAME TABLE `$newname` TO `$table`;";
+		}
+
+		if (!$debug && (count($undo) > 0)) {
+			echo "To undo the renames (after dropping the new tables): <code>" . implode(" ", $undo) . "</code><br>";
+		}
+
+		/* outside debug mode, the renamed tables are really gone, so the upgrade doesn't need the list */
+		return array($debug ? $replaced : array(), $errors);
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- UpgradeDatabase -------------------- */
 	/* -------------------------------------------- */
 	function UpgradeDatabase($linki, $database, $sqlfile, $rowlimit, $debug, $renameorphans) {
@@ -1213,6 +1298,14 @@
 			echo "Tables with more than $rowlimit rows will not be upgraded<br>";
 		}
 		
+		/* tables whose name was reused for a new design are renamed out of the way first, so the
+		   schema below creates them fresh instead of altering the old table in place */
+		list($replaced, $replaceerr) = ReplaceRedesignedTables($linki, $database, $debug);
+		if (count($replaceerr) > 0) {
+			echo "<b>Upgrade stopped before the schema was applied</b><br></div>";
+			return array(array(), $replaceerr);
+		}
+
 		$ignoredtables = array();
 		$schematables = array();
 		$err = array();
@@ -1257,7 +1350,13 @@
 				$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
 				$exists = ($result && (mysqli_num_rows($result) > 0));
 				mysqli_stmt_close($stmt);
-				
+
+				/* in debug mode a table to be replaced was not actually renamed. Treat it as missing so
+				   the output shows the CREATE TABLE that a real upgrade would run */
+				if (in_array($table, $replaced, true)) {
+					$exists = false;
+				}
+
 				if ($exists) {
 					$tableexists = true;
 					/* get the table row count. $table is an identifier from the installer's schema file, so it can't be bound */

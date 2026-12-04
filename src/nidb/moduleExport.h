@@ -44,13 +44,15 @@ public:
 
     bool GetExportSeriesList(int exportid);
 
-    bool ExportLocal(int exportid, QString exporttype, QString nfsdir, int publicdownloadid, int publicdatasetdownloadid, QStringList downloadflags, QString filetype, QString dirformat, int preserveseries, bool gzip, int anonymize, QString behformat, QString behdirrootname, QString behdirseriesname, QString bidsreadme, QStringList niftiflags, QStringList bidsflags, QString squirreltitle, QString squirreldesc, QStringList squirrelflags, QString &status, QString &msg);
+    bool ExportLocal(int exportid, QString exporttype, QString nfsdir, QStringList downloadflags, QString filetype, QString dirformat, int preserveseries, bool gzip, int anonymize, QString behformat, QString behdirrootname, QString behdirseriesname, QString bidsreadme, QStringList niftiflags, QStringList bidsflags, QString squirreltitle, QString squirreldesc, QStringList squirrelflags, QString &status, QString &msg);
     bool ExportNDA(int exportid, bool csvonly, QStringList ndaflags, QString &exportstatus, QString &msg);
     bool ExportBIDS(int exportid, QString bidsreadme, QStringList bidsflags, QString &outdir, QString &exportstatus, QString &msg);
     bool ExportToRemoteNiDB(int exportid, remoteNiDBConnection &conn, QString &exportstatus, QString &msg);
     bool ExportToRemoteFTP(int exportid, QString remoteftpusername, QString remoteftppassword, QString remoteftpserver, int remoteftpport, QString remoteftppath, QString &exportstatus, QString &msg);
     bool ExportSquirrel(int exportid, QString squirreltitle, QString squirreldesc, QStringList downloadflags, QStringList squirrelflags, QString &exportstatus, QString &outdir, QString &msg);
     bool ExportPackage(int exportid, QString &exportstatus, QString &msg);
+    bool ExportPublicDownload(int exportid, int publicdownloadid, QStringList downloadflags, QString filetype, QString squirreltitle, QString squirreldesc, QStringList squirrelflags, QString &exportstatus, QString &msg);
+    void SetPublicDownloadStatus(int publicdownloadid, QString status);
     bool ExportDicomAE(int exportid, int dicomaeid, QString &exportstatus, QString &msg);
 
     bool WriteNDARHeader(QString headerfile, QString modality, QStringList &log);

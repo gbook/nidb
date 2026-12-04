@@ -164,19 +164,14 @@
 					</div>
 				</a>
 
-				<a class="ui card tile" href="publicdownloads.php">
-					<div class="content">
-						<div class="header">Public Downloads</div>
-						<div class="description">Single public downloads. Available <b>temporarily</b> up to 90 days before being removed.</div>
-					</div>
-				</a>
-
+				<? if (!empty($GLOBALS['cfg']['enablepublicdownloads'])) { ?>
 				<a class="ui card tile" href="publicdatasets.php">
 					<div class="content">
-						<div class="header">Public Datasets</div>
-						<div class="description">Groups of downloads, available <b>permanently</b>. Example: a multi-site project, where data from each site is available as a separate download.</div>
+						<div class="header">Available Datasets</div>
+						<div class="description">Datasets shared on this NiDB site that are available to you. Each download in a dataset is downloaded separately.</div>
 					</div>
 				</a>
+				<? } ?>
 
 				<a class="ui card tile" href="datasetrequests.php">
 					<div class="content">

@@ -3385,8 +3385,6 @@
 	     web               (other)    exportdir
 	     ndar, ndarcsv                downloaddir
 	     localftp                     exportdir
-	     publicdownload               downloaddir
-	     publicdataset                downloaddir
 	*/
 	function GetExportDir($destinationtype, $filetype) {
 		switch ((string)$destinationtype) {
@@ -3398,8 +3396,6 @@
 				break;
 			case "ndar":
 			case "ndarcsv":
-			case "publicdownload":
-			case "publicdataset":
 				$key = "downloaddir";
 				break;
 			default:
@@ -3544,6 +3540,189 @@
 		}
 		fclose($fp);
 		exit;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- PublicDatasetAccessSQL ------------- */
+	/* -------------------------------------------- */
+	/* SQL condition, on the alias d (public_datasets), that is true when the current user may download
+	   from the dataset. A dataset with no publicdataset_user rows is open to every logged-in user. A
+	   dataset with any rows (even ones for deleted users, or with allow_access = 0) is restricted to
+	   users with an unexpired allow_access = 1 row. Admins can access every dataset.
+	   Binds two integers, in this order: IsAdminUser() as 0/1, then the user id. See
+	   PublicDatasetAccessParams() */
+	function PublicDatasetAccessSQL() {
+		return "(? = 1"
+			. " or not exists (select 1 from publicdataset_user pu where pu.publicdataset_id = d.publicdataset_id)"
+			. " or exists (select 1 from publicdataset_user pu where pu.publicdataset_id = d.publicdataset_id and pu.user_id = ? and pu.allow_access = 1 and (pu.access_expiredate is null or pu.access_expiredate > now())))";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- PublicDatasetAccessParams ---------- */
+	/* -------------------------------------------- */
+	/* the two values bound to the placeholders in PublicDatasetAccessSQL() ('ii') */
+	function PublicDatasetAccessParams() {
+		return array(IsAdminUser() ? 1 : 0, (int)($_SESSION['userid'] ?? 0));
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- GetPublicDownloadPath -------------- */
+	/* -------------------------------------------- */
+	/* path of a public download's file: [downloaddir]/public/<publicdownload_id>/<download_filename>.
+	   Built from the integer id and the file name only (any directory part is dropped). Does not check
+	   access or whether the file exists. Returns "" if the id, file name or [downloaddir] is unusable */
+	function GetPublicDownloadPath($publicdownloadid, $filename) {
+		$dir = GetPublicDownloadDir($publicdownloadid);
+		$filename = basename((string)$filename);
+		if (($dir == "") || ($filename == "") || ($filename == ".") || ($filename == ".."))
+			return "";
+		return "$dir/$filename";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- CanCreatePublicDownloads ----------- */
+	/* -------------------------------------------- */
+	/* true if the current user may export data into a public dataset (Search, Packages): admins and
+	   site admins, when public downloads are turned on */
+	function CanCreatePublicDownloads() {
+		return (IsAdminUser() && !empty($GLOBALS['cfg']['enablepublicdownloads']));
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- PublicDownloadExportFields --------- */
+	/* -------------------------------------------- */
+	/* echoes the form fields for exporting into a public dataset: publicdatasetid, publicdownloadname,
+	   publicdownloaddesc. Read by CreatePublicDownloadForExport() */
+	function PublicDownloadExportFields() {
+		$result = MySQLiQuery("select publicdataset_id, dataset_name from public_datasets order by dataset_name", __FILE__, __LINE__);
+		$datasets = array();
+		while ($result && !is_array($result) && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+			$datasets[(int)$row['publicdataset_id']] = $row['dataset_name'];
+		}
+		if (count($datasets) == 0) {
+			?><div class="ui warning message">There are no public datasets yet. Create one on the <a href="admindownloads.php">Public datasets</a> page first</div><?
+			return;
+		}
+		?>
+		<div class="required field">
+			<label>Dataset</label>
+			<select name="publicdatasetid">
+				<option value="">Select a dataset...</option>
+				<? foreach ($datasets as $id => $name) { ?>
+				<option value="<?=$id?>"><?=htmlspecialchars($name)?></option>
+				<? } ?>
+			</select>
+		</div>
+		<div class="required field">
+			<label>Download name</label>
+			<input type="text" name="publicdownloadname" maxlength="255">
+		</div>
+		<div class="field">
+			<label>Description</label>
+			<textarea name="publicdownloaddesc" rows="3"></textarea>
+		</div>
+		<?
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- CreatePublicDownloadForExport ------ */
+	/* -------------------------------------------- */
+	/* creates the 'pending' public_downloads row for an export into a public dataset, from the fields
+	   in PublicDownloadExportFields(). The export module fills in the file and marks it complete.
+	   Returns the new publicdownload_id, or 0 (with an error shown) */
+	function CreatePublicDownloadForExport($datasetid, $name, $desc) {
+		if (!CanCreatePublicDownloads()) {
+			Error("You do not have permission to create public downloads");
+			return 0;
+		}
+		$datasetid = (int)$datasetid;
+		$name = trim((string)$name);
+		$desc = (string)$desc;
+
+		$sqlstring = "select publicdataset_id from public_datasets where publicdataset_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
+		$found = ($result && (mysqli_num_rows($result) > 0));
+		mysqli_stmt_close($stmt);
+		if (!$found) {
+			Error("Choose the public dataset to add the download to");
+			return 0;
+		}
+		if ($name == "") {
+			Error("The download name is required");
+			return 0;
+		}
+		if (mb_strlen($name) > 255) {
+			Error("The download name must be 255 characters or fewer");
+			return 0;
+		}
+
+		$sqlstring = "insert into public_downloads (publicdataset_id, download_name, download_filename, download_desc, download_format, download_status) values (?, ?, '', ?, 'squirrel', 'pending')";
+		$params = [$datasetid, $name, $desc];
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'iss', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		$id = (int)mysqli_insert_id($GLOBALS['linki']);
+		mysqli_stmt_close($stmt);
+		if ($id < 1)
+			Error("Unable to create the public download");
+		return $id;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- LinkPublicDownloadExport ----------- */
+	/* -------------------------------------------- */
+	/* records the export that will create a public download. With $exportid 0 (the export couldn't be
+	   queued), the pending download is deleted instead */
+	function LinkPublicDownloadExport($publicdownloadid, $exportid) {
+		$publicdownloadid = (int)$publicdownloadid;
+		$exportid = (int)$exportid;
+		if ($exportid > 0) {
+			$sqlstring = "update public_downloads set export_id = ? where publicdownload_id = ?";
+			$params = [$exportid, $publicdownloadid];
+			$types = 'ii';
+		}
+		else {
+			$sqlstring = "delete from public_downloads where publicdownload_id = ? and download_status = 'pending'";
+			$params = [$publicdownloadid];
+			$types = 'i';
+		}
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, $types, ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		mysqli_stmt_close($stmt);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- GetPublicDownloadDir --------------- */
+	/* -------------------------------------------- */
+	/* the directory holding a public download's file: [downloaddir]/public/<publicdownload_id>.
+	   Returns "" if the id or [downloaddir] is unusable */
+	function GetPublicDownloadDir($publicdownloadid) {
+		$publicdownloadid = (int)$publicdownloadid;
+		$downloaddir = rtrim(trim($GLOBALS['cfg']['downloaddir'] ?? ''), "/");
+		if (($publicdownloadid < 1) || ($downloaddir == ""))
+			return "";
+		return "$downloaddir/public/$publicdownloadid";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- HtmlTipEscape ---------------------- */
+	/* -------------------------------------------- */
+	/* escapes user data for the title of an 'htmltip' element (see includes_html.php). The browser
+	   decodes the attribute once and the tooltip renders the result as HTML, so escape twice */
+	function HtmlTipEscape($s) {
+		return htmlspecialchars(htmlspecialchars((string)($s ?? ''), ENT_QUOTES), ENT_QUOTES);
 	}
 
 

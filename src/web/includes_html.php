@@ -81,7 +81,17 @@
 <!-- for the global tooltip settings -->
 <script>
 	$(function() {
-		$( document ).tooltip({show:{effect:'appear', delay: 300}, hide:{duration:0}});
+		/* titles are shown as plain text (jQuery UI's default), except on elements with the 'htmltip'
+		   class, whose title is rendered as HTML. Only use htmltip on static help text, or escape any
+		   user data in the title twice with HtmlTipEscape() (functions.php) */
+		$( document ).tooltip({
+			show: {effect:'appear', delay: 300},
+			hide: {duration:0},
+			content: function() {
+				var title = $(this).attr('title') || '';
+				return $(this).hasClass('htmltip') ? title : $('<a>').text(title).html();
+			}
+		});
 	});
 </script>
 

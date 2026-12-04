@@ -378,8 +378,30 @@
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
 		mysqli_stmt_close($stmt);
 
+		/* public dataset access isn't kept for deleted users. The datasets they were listed on stay
+		   restricted if anyone else is listed (see PublicDatasetAccessSQL() in functions.php). A dataset
+		   where they were the only one listed becomes open to every logged-in user, so warn about those */
+		$sqlstring = "select d.dataset_name from publicdataset_user g join public_datasets d on d.publicdataset_id = g.publicdataset_id where g.user_id = ? and (select count(*) from publicdataset_user g2 where g2.publicdataset_id = g.publicdataset_id) = 1 order by d.dataset_name";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $id);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
+		$opened = array();
+		while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+			$opened[] = htmlspecialchars($row['dataset_name'] ?? '');
+		}
+		mysqli_stmt_close($stmt);
+
+		$sqlstring = "delete from publicdataset_user where user_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $id);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
+		mysqli_stmt_close($stmt);
+
 		$username = GetUsernameFromID($id);
 		Notice(htmlspecialchars($username) . " deleted");
+		if (count($opened) > 0) {
+			Warning(htmlspecialchars($username) . " was the only user listed for these public datasets, so <b>every logged-in user</b> can now download from them: " . implode(", ", $opened) . ". Restrict them again on the <a href='admindownloads.php'>Public datasets</a> page if needed");
+		}
 	}
 
 

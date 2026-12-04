@@ -21,15 +21,21 @@
  // along with this program.  If not, see <http://www.gnu.org/licenses/>.
  // ------------------------------------------------------------------------------
 
+
+/* Available Datasets: lists the public datasets the current user can download from, with each
+   dataset's downloads underneath. Each download is fetched separately through publicdownload.php;
+   there is no "download all". Read-only: datasets and downloads are managed on admindownloads.php.
+   Design: doc/public-downloads.md */
+
 	define("LEGIT_REQUEST", true);
-	
+
 	session_start();
 ?>
 
 <html>
 	<head>
 		<link rel="icon" type="image/png" href="images/squirrel.png">
-		<title>NiDB - Manage Public Datasets</title>
+		<title>NiDB - Available Datasets</title>
 	</head>
 
 <body>
@@ -39,217 +45,164 @@
 	require "includes_php.php";
 	require "includes_html.php";
 	require "menu.php";
-	require "nidbapi.php";
-	
-	//PrintVariable($_POST);
-	
-	/* ----- setup variables ----- */
-	$action = GetVariable("action");
-	$id = (int)GetVariable("id");
-	
-	/* determine action */
-	switch ($action) {
-		case 'view':
-			ViewDataset($id);
-			break;
-		default:
-			DisplayDatasetList();
+
+	if (empty($GLOBALS['cfg']['enablepublicdownloads'])) {
+		Notice("Public datasets are not enabled on this NiDB site");
+	}
+	else {
+		DisplayDatasetList();
 	}
 
-	
 	/* ------------------------------------ functions ------------------------------------ */
-
-	/* -------------------------------------------- */
-	/* ------- ViewDataset ------------------------ */
-	/* -------------------------------------------- */
-	function ViewDataset($id) {
-
-		$id = (int)$id;
-		
-		$sqlstring = "select * from public_datasets where publicdataset_id = ?";
-		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 'i', $id);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
-		mysqli_stmt_close($stmt);
-		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
-		if (!$row) {
-			Error("Dataset not found");
-			return;
-		}
-		
-		$name = $row['publicdataset_name'];
-		$desc = $row['publicdataset_desc'];
-		$startdate = $row['publicdataset_startdate'];
-		$enddate = $row['publicdataset_enddate'];
-		$flags = explode(",", $row['publicdataset_flags'] ?? '');
-		$createdate = $row['publicdataset_createdate'];
-		$createdby = $row['publicdataset_createdby'];
-
-		?>
-		<div class="ui text container">
-			<h1 class="ui header">
-				<?=htmlspecialchars($name ?? '')?>
-				<div class="sub header">
-				<?=nl2br(htmlspecialchars($desc ?? ''))?>
-				</div>
-			</h1>
-			Available <?=htmlspecialchars($startdate ?? '')?> to <?=htmlspecialchars($enddate ?? '')?>
-			<br>
-			<? if (in_array("REQUIRES_REGISTRATION", $flags)) { ?><div class="ui label" title="Registration on this NiDB instance is required to download this dataset">Registration required</div><? } ?>
-			<? if (in_array("REQUIRES_APPROVAL", $flags)) { ?><div class="ui label" title="An application must be submitted and approved to access this dataset">Application required</div><? } ?>
-			<br><br>
-		<?
-		
-		$sqlstring = "select * from publicdataset_downloads where dataset_id = ?";
-		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 'i', $id);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
-		mysqli_stmt_close($stmt);
-		$numdownloads = mysqli_num_rows($result);
-		if ($numdownloads > 0) {
-			?>
-			<div class="ui top attached blue segment">
-				This dataset has <?=(int)$numdownloads?> downloads available
-			</div>
-			<div class="ui bottom attached segment">
-				<div class="ui compact fluid accordion"><?
-				while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-					$downloadname = $row['download_name'];
-					$downloaddesc = $row['download_desc'];
-					$downloadzipsize = $row['download_zipsize'];
-					$downloadunzipsize = $row['download_unzipsize'];
-					$downloadnumfiles = $row['download_numfiles'];
-					$downloadfilelist = $row['download_filelist'];
-					$downloadpackageformat = $row['download_packageformat'];
-					$downloadimageformat = $row['download_imageformat'];
-					$downloadkey = $row['download_key'];
-					$downloadnumdownloads = $row['download_numdownloads'];
-					?>
-						<div class="title">
-							<i class="dropdown icon"></i>
-							<?=htmlspecialchars($downloadname ?? '')?>
-						</div>
-						<div class="content">
-							<table class="ui compact table">
-								<tr><td><b>Description</b></td><td><?=nl2br(htmlspecialchars($downloaddesc ?? ''))?></td></tr>
-								<tr><td><b>Zip size</b></td><td><?=HumanReadableFileSize($downloadzipsize)?></td></tr>
-								<tr><td><b>Unzip size</b></td><td><?=HumanReadableFileSize($downloadunzipsize)?></td></tr>
-								<tr><td><b>Number of files in package</b></td><td><?=number_format($downloadnumfiles)?></td></tr>
-								<tr><td><b>Package format</b></td><td><?=htmlspecialchars($downloadpackageformat ?? '')?></td></tr>
-								<tr><td><b>Image format</b></td><td><?=htmlspecialchars($downloadimageformat ?? '')?></td></tr>
-							</table>
-						</div>
-					<?
-				}
-				?>
-				</div>
-			</div>
-			<?
-		}
-		else {
-			?>No downloads available<?
-		}
-		?>
-		</div>
-		<?
-	}
-	
 
 	/* -------------------------------------------- */
 	/* ------- DisplayDatasetList ----------------- */
 	/* -------------------------------------------- */
+	/* datasets the user can access, each with its downloads. Users see only complete downloads; admins
+	   also see pending, running and failed ones, with their status */
 	function DisplayDatasetList() {
-	?>
-	<script>
-		function CopyToClipboard(id) {
-			/* Get the text field */
-			var copyText = document.getElementById(id);
+		$isadmin = IsAdminUser();
+		$accesssql = PublicDatasetAccessSQL();
+		$accessparams = PublicDatasetAccessParams();
 
-			/* Select the text field */
-			copyText.select();
-			copyText.setSelectionRange(0, 99999); /* For mobile devices */
-
-			/* Copy the text inside the text field */
-			navigator.clipboard.writeText(copyText.value);
-
-			/* Alert the copied text */
-			alert("Link copied!");
+		/* datasets, with the number of access grants (any grant makes the dataset restricted) */
+		$sqlstring = "select d.publicdataset_id, d.dataset_name, d.dataset_owner, d.dataset_desc, (select count(*) from publicdataset_user pu2 where pu2.publicdataset_id = d.publicdataset_id) 'numgrants' from public_datasets d where $accesssql order by d.dataset_name";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ii', ...$accessparams);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $accessparams);
+		mysqli_stmt_close($stmt);
+		$datasets = array();
+		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+			$datasets[(int)$row['publicdataset_id']] = $row;
 		}
-	</script>
 
-	<div class="ui container">
-		<div class="ui segment">
-			<h1 class="ui header">
-				Public Datasets
-				<div class="sub header">
-				Publicly available datasets
-				</div>
-			</h1>
-		</div>
-		<div class="ui two column grid">
-			<div class="ui column">
-				<a class="ui button" href="">Show all datasets</a>
-			</div>
-			<div class="right aligned column">
-			</div>
-		</div>
-		
-		<br><br>
-		<div class="ui horizontal divider">Available datasets</div>
-		
-		<div class="ui divided items">
-		<?
-			$username = $_SESSION['username'] ?? '';
-			$sqlstring = "select * from public_datasets where publicdataset_createdby = ? order by publicdataset_createdate desc";
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 's', $username);
-			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
-			mysqli_stmt_close($stmt);
-			while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-				$id = $row['publicdataset_id'];
-				$name = $row['publicdataset_name'];
-				$desc = $row['publicdataset_desc'];
-				$startdate = $row['publicdataset_startdate'];
-				$enddate = $row['publicdataset_enddate'];
-				$flags = explode(",", $row['publicdataset_flags'] ?? '');
-				$createdate = $row['publicdataset_createdate'];
-				$createdby = $row['publicdataset_createdby'];
-				?>
-					<div class="item">
-						<div class="image">
-							<i class="huge copy outline icon"></i>
-						</div>
-						<div class="ui content">
-							<div class="ui two column grid">
-								<div class="ui column">
-									<a class="ui header"><?=htmlspecialchars($name ?? '')?></a>
-									<div class="meta">
-										<span class="cinema">Created <?=htmlspecialchars($createdate ?? '')?></span>
-									</div>
-									<div class="description">
-										<p><?=nl2br(htmlspecialchars($desc ?? ''))?></p>
-									</div>
-									<div class="extra">
-										<? if (in_array("REQUIRES_REGISTRATION", $flags)) { ?><div class="ui label" title="Registration on this NiDB instance is required to download this dataset">Registration required</div><? } ?>
-										<? if (in_array("REQUIRES_APPROVAL", $flags)) { ?><div class="ui label" title="An application must be submitted and approved to access this dataset">Application required</div><? } ?>
-									</div>
-								</div>
-								<div class="right aligned column">
-									<a class="ui button" href="publicdatasets.php?action=view&id=<?=(int)$id?>"><i class="eye icon"></i> View Dataset</a>
-								</div>
-							</div>
-							<div class="ui fitted segment">
-								Available downloads for this dataset
-							</div>
-						</div>
-					</div>		
-				<?
-			}
+		/* downloads in those datasets, in one query, grouped by dataset below */
+		$sqlstring = "select dl.* from public_downloads dl join public_datasets d on d.publicdataset_id = dl.publicdataset_id where $accesssql" . ($isadmin ? "" : " and dl.download_status = 'complete'") . " order by dl.download_name";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ii', ...$accessparams);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $accessparams);
+		mysqli_stmt_close($stmt);
+		$downloads = array();
+		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+			$downloads[(int)$row['publicdataset_id']][] = $row;
+		}
+
 		?>
-	</div>
-	<?
+		<div class="ui container">
+			<h2 class="ui header">
+				Available Datasets
+				<div class="sub header">Datasets shared on this NiDB site that are available to you. Each download is downloaded separately</div>
+			</h2>
+			<? if ($isadmin) { ?>
+			<a class="ui primary button" href="admindownloads.php"><i class="cog icon"></i> Manage datasets</a>
+			<br><br>
+			<? } ?>
+		<?
+
+		if (count($datasets) == 0) {
+			?>
+			<div class="ui message">There are no datasets available to you</div>
+			</div>
+			<?
+			return;
+		}
+
+		foreach ($datasets as $datasetid => $ds) {
+			$dsdownloads = $downloads[$datasetid] ?? array();
+			?>
+			<div class="ui segment">
+				<h3 class="ui header">
+					<i class="database icon"></i>
+					<div class="content">
+						<?=htmlspecialchars($ds['dataset_name'] ?? '')?>
+						<div class="sub header">
+							Owner <?=htmlspecialchars($ds['dataset_owner'] ?? '')?>
+							&nbsp;
+							<? if ((int)$ds['numgrants'] > 0) { ?>
+								<span class="ui small orange basic label" title="Only users who have been granted access can download from this dataset">Restricted access</span>
+							<? } else { ?>
+								<span class="ui small green basic label" title="Any logged-in user can download from this dataset">All users</span>
+							<? } ?>
+						</div>
+					</div>
+				</h3>
+				<? if (trim($ds['dataset_desc'] ?? '') != '') { ?>
+				<p><?=nl2br(htmlspecialchars($ds['dataset_desc']))?></p>
+				<? } ?>
+
+				<? if (count($dsdownloads) == 0) { ?>
+					<div class="ui grey text">No downloads are available in this dataset yet</div>
+				<? } else { ?>
+				<table class="ui very compact celled table">
+					<thead>
+						<tr>
+							<th>Download</th>
+							<th>Format</th>
+							<th>Size</th>
+							<th>Contents</th>
+							<th>Created</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+					<?
+					foreach ($dsdownloads as $dl) {
+						$dlid = (int)$dl['publicdownload_id'];
+						$status = (string)($dl['download_status'] ?? '');
+						$compressed = (int)($dl['compressed_size'] ?? 0);
+						$uncompressed = (int)($dl['uncompressed_size'] ?? 0);
+						$createdate = (string)($dl['download_createdate'] ?? '');
+						$createstr = ($createdate != '') ? date('M j, Y', strtotime($createdate)) : '';
+
+						/* hand-entered counts; only the ones that were filled in */
+						$counts = array();
+						foreach (array('num_subjects' => 'subjects', 'num_studies' => 'studies', 'num_series' => 'series', 'num_observations' => 'observations', 'num_interventions' => 'interventions', 'num_analysis' => 'analyses', 'num_pipelines' => 'pipelines', 'num_experiments' => 'experiments') as $col => $label) {
+							if (($dl[$col] ?? null) !== null) {
+								$counts[] = number_format((int)$dl[$col]) . " $label";
+							}
+						}
+						?>
+						<tr>
+							<td>
+								<b><?=htmlspecialchars($dl['download_name'] ?? '')?></b>
+								<? if (trim($dl['download_desc'] ?? '') != '') { ?>
+								<br><span class="ui small text"><?=nl2br(htmlspecialchars($dl['download_desc']))?></span>
+								<? } ?>
+							</td>
+							<td><?=htmlspecialchars($dl['download_format'] ?? '')?></td>
+							<td style="white-space: nowrap">
+								<? if ($compressed > 0) { ?>
+									<?=HumanReadableFilesize($compressed)?>
+									<? if (($uncompressed > 0) && ($uncompressed != $compressed)) { ?>
+									<br><span class="ui small grey text"><?=HumanReadableFilesize($uncompressed)?> unzipped</span>
+									<? } ?>
+								<? } ?>
+							</td>
+							<td><?=implode("<br>", $counts)?></td>
+							<td style="white-space: nowrap"><?=$createstr?></td>
+							<td style="white-space: nowrap">
+								<? if ($status == "complete") { ?>
+									<a class="ui small primary button" href="publicdownload.php?id=<?=$dlid?>"><i class="download icon"></i> Download</a>
+								<? } elseif ($status == "error") { ?>
+									<span class="ui small red label">Error</span>
+								<? } else { ?>
+									<span class="ui small grey label"><?=htmlspecialchars(ucfirst($status))?></span>
+								<? } ?>
+							</td>
+						</tr>
+						<?
+					}
+					?>
+					</tbody>
+				</table>
+				<? } ?>
+			</div>
+			<?
+		}
+		?>
+		</div>
+		<?
 	}
 ?>
-
 
 <? include("footer.php") ?>

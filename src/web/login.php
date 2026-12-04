@@ -446,12 +446,6 @@ window.onload = AreCookiesEnabled;
 				<div class="ui segment">
 					<table>
 						<tr>
-							<td align="center">
-								View publicly available <a href="downloads.php">downloads</a>
-								<br><br><br><br><br>
-							</td>
-						</tr>
-						<tr>
 							<td width="500px">
 								<span style="font-size:10pt; color: #444">
 								<b>Interested in NeuroInformatics Database?</b> <span style="font-size:8pt">This instance of NiDB is hosted by the <a href="http://www.nrc-iol.org/">Olin Neuropsychiatry Research Center</a> and <a href="http://www.harthosp.org">Hartford Hospital</a><br></span>

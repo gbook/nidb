@@ -95,7 +95,6 @@ int moduleExport::Run() {
             bool gzip = q.value("do_gzip").toBool();
             int anonymize = q.value("anonymization_level").toInt();
             int preserveseries = q.value("do_preserveseries").toInt();
-            int publicdatasetdownloadid = q.value("publicdatasetid").toInt();
             int publicdownloadid = q.value("publicdownloadid").toInt();
             int remotenidbconnid = q.value("remotenidb_connectionid").toInt();
             int dicomaeid = q.value("dicomae_id").toInt();
@@ -127,19 +126,16 @@ int moduleExport::Run() {
             QString log;
 
             if (exporttype == "web") {
-                found = ExportLocal(exportid, exporttype, "", 0, 0, downloadflags, filetype, dirformat, preserveseries, gzip, anonymize, behformat, behdirrootname, behdirseriesname, bidsreadme, niftiflags, bidsflags, squirreltitle, squirreldesc, squirrelflags, status, log);
+                found = ExportLocal(exportid, exporttype, "", downloadflags, filetype, dirformat, preserveseries, gzip, anonymize, behformat, behdirrootname, behdirseriesname, bidsreadme, niftiflags, bidsflags, squirreltitle, squirreldesc, squirrelflags, status, log);
             }
             else if (exporttype == "publicdownload") {
-                found = ExportLocal(exportid, exporttype, "", publicdownloadid, 0, downloadflags, filetype, dirformat, preserveseries, gzip, anonymize, behformat, behdirrootname, behdirseriesname, bidsreadme, niftiflags, bidsflags, squirreltitle, squirreldesc, squirrelflags, status, log);
-            }
-            else if (exporttype == "publicdataset") {
-                found = ExportLocal(exportid, exporttype, "", 0, publicdatasetdownloadid, downloadflags, filetype, dirformat, preserveseries, gzip, anonymize, behformat, behdirrootname, behdirseriesname, bidsreadme, niftiflags, bidsflags, squirreltitle, squirreldesc, squirrelflags, status, log);
+                found = ExportPublicDownload(exportid, publicdownloadid, downloadflags, filetype, squirreltitle, squirreldesc, squirrelflags, status, log);
             }
             else if (exporttype == "nfs") {
-                found = ExportLocal(exportid, exporttype, nfsdir, 0, 0, downloadflags, filetype, dirformat, preserveseries, gzip, anonymize, behformat, behdirrootname, behdirseriesname, bidsreadme, niftiflags, bidsflags, squirreltitle, squirreldesc, squirrelflags, status, log);
+                found = ExportLocal(exportid, exporttype, nfsdir, downloadflags, filetype, dirformat, preserveseries, gzip, anonymize, behformat, behdirrootname, behdirseriesname, bidsreadme, niftiflags, bidsflags, squirreltitle, squirreldesc, squirrelflags, status, log);
             }
             else if (exporttype == "localftp") {
-                found = ExportLocal(exportid, exporttype, nfsdir, 0, 0, downloadflags, filetype, dirformat, preserveseries, gzip, anonymize, behformat, behdirrootname, behdirseriesname, bidsreadme, niftiflags, bidsflags, squirreltitle, squirreldesc, squirrelflags, status, log);
+                found = ExportLocal(exportid, exporttype, nfsdir, downloadflags, filetype, dirformat, preserveseries, gzip, anonymize, behformat, behdirrootname, behdirseriesname, bidsreadme, niftiflags, bidsflags, squirreltitle, squirreldesc, squirrelflags, status, log);
             }
             else if (exporttype == "export") {
                 //found = ExportNiDB(exportid);
@@ -428,12 +424,10 @@ bool moduleExport::GetExportSeriesList(int exportid) {
 /* --------- ExportLocal ------------------------------------ */
 /* ---------------------------------------------------------- */
 /**
- * @brief Export data locally: to NFS, web, FTP, or public dataset.
+ * @brief Export data locally: to NFS, web, or FTP.
  * @param exportid exportRowID
- * @param exporttype Possible values `nfs`, `localftp`, `web`, `publicdownload`, `publicdataset`
+ * @param exporttype Possible values `nfs`, `localftp`, `web`
  * @param nfsdir NFS directory
- * @param publicdownloadid publicdownloadRowID
- * @param publicdatasetdownloadid publicdatasetdownloadRowID
  * @param downloadflags Any download flags
  * @param filetype File type. `bids`, `squirrel`, and `package` are exported as a group. Other values (such as `dicom`, `nifti3d`, `qc`) are exported series by series
  * @param dirformat Directory format
@@ -453,7 +447,7 @@ bool moduleExport::GetExportSeriesList(int exportid) {
  * @param msg [return] Export messages
  * @return false if the series list could not be created, the export directory could not be created, or the module was deactivated. true otherwise
  */
-bool moduleExport::ExportLocal(int exportid, QString exporttype, QString nfsdir, int publicdownloadid, int publicdatasetdownloadid, QStringList downloadflags, QString filetype, QString dirformat, int preserveseries, bool gzip, int anonlevel, QString behformat, QString behdirrootname, QString behdirseriesname, QString bidsreadme, QStringList niftiflags, QStringList bidsflags, QString squirreltitle, QString squirreldesc, QStringList squirrelflags, QString &exportstatus, QString &msg) {
+bool moduleExport::ExportLocal(int exportid, QString exporttype, QString nfsdir, QStringList downloadflags, QString filetype, QString dirformat, int preserveseries, bool gzip, int anonlevel, QString behformat, QString behdirrootname, QString behdirseriesname, QString bidsreadme, QStringList niftiflags, QStringList bidsflags, QString squirreltitle, QString squirreldesc, QStringList squirrelflags, QString &exportstatus, QString &msg) {
 
     /* exporttype   filetype    cfg destination
      * ----------   --------    ------------
@@ -464,15 +458,10 @@ bool moduleExport::ExportLocal(int exportid, QString exporttype, QString nfsdir,
      * web          package     downloaddir
      * ndar                     downloaddir
      * localftp                 exportdir
-     * publicdownload           downloaddir
-     * publicdataset            downloaddir
      */
 
     QStringList msgs;
     QString tmpexportdir;
-    QString squirrelfilepath;
-    QString packageformat;
-    QString imageformat;
     QString bidsDirPath;
     QString exportPath;
 
@@ -481,37 +470,26 @@ bool moduleExport::ExportLocal(int exportid, QString exporttype, QString nfsdir,
 
         if (exporttype == "nfs")
             bidsDirPath = QString("%1%2").arg(n->cfg["mountdir"]).arg(nfsdir);
-        else if ((exporttype == "web") || (exporttype == "publicdownload"))
+        else if (exporttype == "web")
             bidsDirPath = QString("%1").arg(tmpexportdir);
         else
             bidsDirPath = QString("%1/NiDB-%2").arg(n->cfg["exportdir"]).arg(exportid);
 
-        packageformat = "bids";
         QString log;
         ExportBIDS(exportid, bidsreadme, bidsflags, bidsDirPath, exportstatus, log);
         msgs << log;
     }
     /* squirrel */
     else if (filetype == "squirrel") {
-        packageformat = "squirrel";
-        imageformat = "orig";
-        if (squirrelflags.contains("SQUIRREL_FORMAT_ANONYMIZE")) imageformat = "anon";
-        if (squirrelflags.contains("SQUIRREL_FORMAT_ANONYMIZEFULL")) imageformat = "anonfull";
-        if (squirrelflags.contains("SQUIRREL_FORMAT_NIFTI4D")) imageformat = "nifti4d";
-        if (squirrelflags.contains("SQUIRREL_FORMAT_NIFTI4DGZ")) imageformat = "nifti4dgz";
-        if (squirrelflags.contains("SQUIRREL_FORMAT_NIFTI3D")) imageformat = "nifti3d";
-        if (squirrelflags.contains("SQUIRREL_FORMAT_NIFTI3DGZ")) imageformat = "nifti3d";
-
         QString log;
         ExportSquirrel(exportid, squirreltitle, squirreldesc, downloadflags, squirrelflags, exportstatus, tmpexportdir, log);
-        //n->Log(QString("ExportLocal() - After calling ExportSquirrel(): tmpexportdir [%1]   squirrelfilepath [%2]").arg(tmpexportdir).arg(squirrelfilepath));
         msgs << log;
     }
     /* package */
     else if (filetype == "package") {
         QString log;
         ExportPackage(exportid, exportstatus, log);
-        n->Log(QString("ExportLocal() - After calling ExportSquirrel(): tmpexportdir [%1]   squirrelfilepath [%2]").arg(tmpexportdir).arg(squirrelfilepath));
+        n->Log(QString("ExportLocal() - After calling ExportPackage(): tmpexportdir [%1]").arg(tmpexportdir));
         msgs << log;
     }
     else {
@@ -636,7 +614,7 @@ bool moduleExport::ExportLocal(int exportid, QString exporttype, QString nfsdir,
                     QString rootoutdir;
                     if (exporttype == "nfs")
                         exportPath = QString("%1%2").arg(n->cfg["mountdir"]).arg(nfsdir);
-                    else if ((exporttype == "web") || (exporttype == "publicdownload"))
+                    else if (exporttype == "web")
                         exportPath = tmpexportdir;
                     else if (exporttype == "localftp")
                         exportPath = QString("%1/NiDB-%2").arg(n->cfg["exportdir"]).arg(exportid);
@@ -911,143 +889,6 @@ bool moduleExport::ExportLocal(int exportid, QString exporttype, QString nfsdir,
             else {
                 msgs << "ERROR. Unable to create [" + zipfile + "]. ";
             }
-        }
-    }
-
-    /* extra steps for public DOWNLOAD */
-    if (exporttype == "publicdownload") {
-
-        QSqlQuery q;
-        q.prepare("select * from public_downloads where pd_id = :publicdownloadid");
-        q.bindValue(":publicdownloadid",publicdownloadid);
-        n->SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-        if (q.size() > 0) {
-            q.first();
-            int expiredays = q.value("pd_expiredays").toInt();
-
-            QString filename = QString("NiDB-%1.zip").arg(exportid);
-            QString zipfile = n->cfg["downloaddir"] + "/" + filename;
-            QString outdir = tmpexportdir;
-
-            QString pwd = QDir::currentPath();
-            n->Log("Current directory is [" + pwd + "], changing directory to [" + outdir + "]");
-            QDir d;
-            if (d.exists(outdir)) {
-                QString systemstring;
-                QDir::setCurrent(outdir);
-                if (QFile::exists(zipfile))
-                    systemstring = QString("zip -1grq %1 .; chmod 655 %1").arg(zipfile);
-                else
-                    systemstring = QString("zip -1rq %1 .; chmod 655 %1").arg(zipfile);
-                n->Log(SystemCommand(systemstring, true));
-
-                /* get the zip file details */
-                QString filecontents;
-                qint64 unzipsize(0), zipsize(0), numfiles(0);
-                QString compression;
-                GetZipFileDetails(zipfile, unzipsize, zipsize, compression, numfiles, filecontents);
-
-                /* update the download's zippedsize, file contents, and file name - These should all be available by this point in the process */
-                QSqlQuery q2;
-                q2.prepare("update public_downloads set pd_createdate = now(), pd_expiredate = date_add(now(), interval :expiredays day), pd_zippedsize = :zippedsize, pd_unzippedsize = :unzippedsize, pd_filename = :filename, pd_filecontents = :filecontents, pd_key = upper(sha1(now())), pd_status = 'complete' where pd_id = :publicdownloadid");
-                q2.bindValue(":expiredays",expiredays);
-                q2.bindValue(":zipsize",zipsize);
-                q2.bindValue(":unzipsize",unzipsize);
-                q2.bindValue(":filename",filename);
-                q2.bindValue(":filecontents",filecontents);
-                q2.bindValue(":publicdownloadid",publicdownloadid);
-                n->SQLQuery(q2, __FUNCTION__, __FILE__, __LINE__);
-            }
-            else {
-                exportstatus = "error";
-                msgs << n->Log("ERROR directory [" + outdir + "] does not exist");
-            }
-
-            if (QFile::exists(zipfile)) {
-                msgs << "Created .zip file [" + zipfile + "]";
-                SetExportedPath(exportid, zipfile);
-            }
-            else {
-                exportstatus = "error";
-                msgs << n->Log("ERROR unable to create zip file [" + zipfile + "]");
-            }
-        }
-        /* public downloadid not found */
-        else {
-            msgs << n->Log("publicdownloadid not found");
-        }
-    }
-
-    /* extra steps for public DATASET download */
-    if (exporttype == "publicdataset") {
-        n->Log(QString("Working on a publicdatasetdownloadid [%1]").arg(publicdatasetdownloadid));
-        n->Log(QString("ExportLocal() exporttype is publicdataset: tmpexportdir [%1]   squirrelfilepath [%2]").arg(tmpexportdir).arg(squirrelfilepath));
-
-        QSqlQuery q;
-        q.prepare("select * from publicdataset_downloads where publicdownload_id = :publicdatasetdownloadid");
-        q.bindValue(":publicdatasetdownloadid", publicdatasetdownloadid);
-        n->SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-        if (q.size() > 0) {
-            q.first();
-
-            QString filename = QString("NiDB-%1.zip").arg(exportid);
-            QString zipfile = n->cfg["downloaddir"] + "/" + filename;
-            QString outdir = tmpexportdir;
-
-            QString pwd = QDir::currentPath();
-            n->Log("Current directory is [" + pwd + "], changing directory to outdir [" + outdir + "]");
-            QDir d;
-            if (d.exists(outdir)) {
-
-                /* if this zip file already exists (squirrel format), no need to create it */
-                if (QFile::exists(squirrelfilepath)) {
-                    zipfile = squirrelfilepath;
-                }
-                else {
-                    QString systemstring;
-                    QDir::setCurrent(outdir);
-                    if (QFile::exists(zipfile))
-                        systemstring = QString("zip -1grq %1 .; chmod 655 %1").arg(zipfile);
-                    else
-                        systemstring = QString("zip -1rq %1 .; chmod 655 %1").arg(zipfile);
-                    n->Log(SystemCommand(systemstring, true));
-                }
-
-                /* get the zip file details */
-                QString filecontents;
-                qint64 unzipsize(0), zipsize(0), numfiles(0);
-                QString compression;
-                GetZipFileDetails(zipfile, unzipsize, zipsize, compression, numfiles, filecontents);
-
-                QSqlQuery q2;
-                q2.prepare("update publicdataset_downloads set download_zipsize = :zipsize, download_unzipsize = :unzipsize, download_numfiles = :numfiles, download_filelist = :filecontents, download_key = upper(sha1(now())), download_packageformat = :packageformat, download_imageformat = :imageformat where publicdownload_id = :publicdatasetdownloadid");
-                q2.bindValue(":zipsize",zipsize);
-                q2.bindValue(":unzipsize",unzipsize);
-                q2.bindValue(":numfiles",numfiles);
-                q2.bindValue(":filename",filename);
-                q2.bindValue(":filecontents",filecontents);
-                q2.bindValue(":packageformat",packageformat);
-                q2.bindValue(":imageformat",imageformat);
-                q2.bindValue(":publicdatasetdownloadid",publicdatasetdownloadid);
-                n->SQLQuery(q2, __FUNCTION__, __FILE__, __LINE__);
-            }
-            else {
-                exportstatus = "error";
-                msgs << n->Log("ERROR directory [" + outdir + "] does not exist");
-            }
-
-            if (QFile::exists(zipfile)) {
-                msgs << "Created .zip file [" + zipfile + "]";
-                SetExportedPath(exportid, zipfile);
-            }
-            else {
-                exportstatus = "error";
-                msgs << n->Log("ERROR unable to create zip file [" + zipfile + "]");
-            }
-        }
-        else {
-            /* publicdownloadid not found */
-            msgs << n->Log("publicdownloadid not found");
         }
     }
 
@@ -1578,8 +1419,6 @@ bool moduleExport::ExportSquirrel(int exportid, QString squirreltitle, QString s
 
     /* move the .zip file to the download directory if a web download */
 
-    /* update the publicdataset_download table to reflect the numfiles,zipsize, unzipsize, package format, image format, and status */
-
     QStringList msgs;
 
     msg = msgs.join("\n");
@@ -1673,13 +1512,188 @@ bool moduleExport::ExportPackage(int exportid, QString &exportstatus, QString &m
 
     /* move the .zip file to the download directory if a web download */
 
-    /* update the publicdataset_download table to reflect the numfiles,zipsize, unzipsize, package format, image format, and status */
-
     QStringList msgs;
 
     msg = msgs.join("\n");
     n->Log(QString("Leaving %1()...").arg(__FUNCTION__));
     return true;
+}
+
+
+/* ---------------------------------------------------------- */
+/* --------- ExportPublicDownload --------------------------- */
+/* ---------------------------------------------------------- */
+/**
+ * @brief Export data as a squirrel package into a public download (see doc/public-downloads.md).
+ * The public_downloads row was created (status 'pending') by search.php or packages.php. The squirrel
+ * package is built by ExportSquirrel() (Search) or ExportPackage() (Packages), then moved to
+ * [downloaddir]/public/<publicdownloadid>/<name>.sqrl, and the row is filled in and marked 'complete'
+ * (or 'error'). The counts on the row are entered by hand and are not touched here.
+ * @param exportid exportRowID
+ * @param publicdownloadid public_downloads row to fill in
+ * @param downloadflags Any download flags
+ * @param filetype `squirrel` (from Search) or `package` (from Packages)
+ * @param squirreltitle squirrel package title
+ * @param squirreldesc squirrel package description
+ * @param squirrelflags squirrel export formatting flags
+ * @param exportstatus [return] export status
+ * @param msg [return] Export messages
+ * @return true if the download was created, false otherwise
+ */
+bool moduleExport::ExportPublicDownload(int exportid, int publicdownloadid, QStringList downloadflags, QString filetype, QString squirreltitle, QString squirreldesc, QStringList squirrelflags, QString &exportstatus, QString &msg) {
+
+    n->Log(QString("%1() starting. exportid [%2] publicdownloadid [%3] filetype [%4]").arg(__FUNCTION__).arg(exportid).arg(publicdownloadid).arg(filetype));
+    QStringList msgs;
+    exportstatus = "error";
+
+    QString downloaddir = n->cfg["downloaddir"].trimmed();
+    while (downloaddir.endsWith("/"))
+        downloaddir.chop(1);
+    if (downloaddir.isEmpty()) {
+        msg = n->Log(QString("%1() [downloaddir] is not set").arg(__FUNCTION__));
+        SetPublicDownloadStatus(publicdownloadid, "error");
+        return false;
+    }
+
+    /* the download may have been deleted on admindownloads.php while the export was queued */
+    QSqlQuery q;
+    q.prepare("select download_name from public_downloads where publicdownload_id = :id");
+    q.bindValue(":id", publicdownloadid);
+    n->SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
+    if ((publicdownloadid < 1) || !q.first()) {
+        msg = n->Log(QString("%1() public download [%2] not found. It may have been deleted before the export ran").arg(__FUNCTION__).arg(publicdownloadid));
+        return false;
+    }
+    QString downloadname = q.value("download_name").toString();
+
+    SetPublicDownloadStatus(publicdownloadid, "running");
+
+    /* build the squirrel package. Both functions write <dir>/NiDB-Squirrel-<exportid>.sqrl, and also
+       create an empty <dir>/NiDB-Squirrel-<exportid> directory */
+    QString sqrlfile;
+    QString workdir;
+    QString log;
+    if (filetype == "squirrel") {
+        QString outdir;
+        if (ExportSquirrel(exportid, squirreltitle, squirreldesc, downloadflags, squirrelflags, exportstatus, outdir, log))
+            sqrlfile = QString("%1/NiDB-Squirrel-%2.sqrl").arg(n->cfg["exportdir"]).arg(exportid);
+        workdir = outdir;
+    }
+    else if (filetype == "package") {
+        if (ExportPackage(exportid, exportstatus, log))
+            sqrlfile = QString("%1/NiDB-Squirrel-%2.sqrl").arg(downloaddir).arg(exportid);
+        workdir = QString("%1/NiDB-Squirrel-%2").arg(downloaddir).arg(exportid);
+    }
+    else {
+        log = n->Log(QString("%1() file type [%2] is not supported for public downloads (squirrel or package only)").arg(__FUNCTION__).arg(filetype));
+    }
+    msgs << log;
+
+    if (sqrlfile.isEmpty() || !QFile::exists(sqrlfile)) {
+        msgs << n->Log(QString("%1() the squirrel package [%2] was not created").arg(__FUNCTION__).arg(sqrlfile));
+        SetPublicDownloadStatus(publicdownloadid, "error");
+        exportstatus = "error";
+        msg = msgs.join("\n");
+        return false;
+    }
+
+    /* file name from the download name, with the same rules as SafeDownloadFilename() in admindownloads.php */
+    QString filename = downloadname;
+    filename.replace(QRegularExpression("[^A-Za-z0-9._-]+"), "_");
+    while (filename.startsWith("."))
+        filename.remove(0, 1);
+    if (filename.size() > 190)
+        filename = filename.left(190);
+    if (filename.isEmpty())
+        filename = QString("download-%1").arg(publicdownloadid);
+    if (!filename.endsWith(".sqrl", Qt::CaseInsensitive))
+        filename += ".sqrl";
+
+    /* move the package into the download's directory. A rename only works within one filesystem, so fall back to copy + delete */
+    QString destdir = QString("%1/public/%2").arg(downloaddir).arg(publicdownloadid);
+    QString destfile = QString("%1/%2").arg(destdir).arg(filename);
+    QString m;
+    bool placed = false;
+    if (!MakePath(destdir, m)) {
+        msgs << n->Log(QString("%1() unable to create [%2]: %3").arg(__FUNCTION__).arg(destdir).arg(m));
+    }
+    else {
+        if (QFile::exists(destfile))
+            QFile::remove(destfile);
+        placed = QFile::rename(sqrlfile, destfile);
+        if (!placed) {
+            placed = QFile::copy(sqrlfile, destfile);
+            if (placed)
+                QFile::remove(sqrlfile);
+        }
+        if (!placed)
+            msgs << n->Log(QString("%1() unable to move [%2] to [%3]").arg(__FUNCTION__).arg(sqrlfile).arg(destfile));
+    }
+
+    /* the working directory is left empty by the squirrel export. rmdir() only removes an empty directory */
+    if (!workdir.isEmpty())
+        QDir().rmdir(workdir);
+
+    if (!placed) {
+        SetPublicDownloadStatus(publicdownloadid, "error");
+        exportstatus = "error";
+        msg = msgs.join("\n");
+        return false;
+    }
+    QFile::setPermissions(destfile, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ReadOther);
+
+    /* sizes. A squirrel package is a zip file */
+    qint64 unzipsize(0), zipsize(0), numfiles(0);
+    QString compression, filelisting;
+    GetZipFileDetails(destfile, unzipsize, zipsize, compression, numfiles, filelisting);
+    zipsize = QFileInfo(destfile).size();
+    if (unzipsize <= 0)
+        unzipsize = zipsize;
+
+    QSqlQuery q2;
+    q2.prepare("update public_downloads set download_filename = :filename, download_format = 'squirrel', compressed_size = :zipsize, uncompressed_size = :unzipsize, download_status = 'complete', export_id = :exportid where publicdownload_id = :id");
+    q2.bindValue(":filename", filename);
+    q2.bindValue(":zipsize", zipsize);
+    q2.bindValue(":unzipsize", unzipsize);
+    q2.bindValue(":exportid", exportid);
+    q2.bindValue(":id", publicdownloadid);
+    n->SQLQuery(q2, __FUNCTION__, __FILE__, __LINE__);
+
+    /* deleted on admindownloads.php while the export ran: don't leave the file behind */
+    q.prepare("select publicdownload_id from public_downloads where publicdownload_id = :id");
+    q.bindValue(":id", publicdownloadid);
+    n->SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
+    if (!q.first()) {
+        QFile::remove(destfile);
+        QDir().rmdir(destdir);
+        msgs << n->Log(QString("%1() public download [%2] was deleted while the export ran. Removed [%3]").arg(__FUNCTION__).arg(publicdownloadid).arg(destfile));
+        exportstatus = "error";
+        msg = msgs.join("\n");
+        return false;
+    }
+
+    SetExportedPath(exportid, destfile);
+    msgs << n->Log(QString("%1() created public download [%2] (%3 bytes)").arg(__FUNCTION__).arg(destfile).arg(zipsize));
+    exportstatus = "complete";
+    msg = msgs.join("\n");
+    return true;
+}
+
+
+/* ---------------------------------------------------------- */
+/* --------- SetPublicDownloadStatus ------------------------ */
+/* ---------------------------------------------------------- */
+/**
+ * @brief Set public_downloads.download_status (`pending`, `running`, `complete`, `error`)
+ * @param publicdownloadid public_downloads row
+ * @param status The new status
+ */
+void moduleExport::SetPublicDownloadStatus(int publicdownloadid, QString status) {
+    QSqlQuery q;
+    q.prepare("update public_downloads set download_status = :status where publicdownload_id = :id");
+    q.bindValue(":status", status);
+    q.bindValue(":id", publicdownloadid);
+    n->SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
 }
 
 

@@ -135,12 +135,7 @@
 	$requestvars['preserveseries'] = GetVariable("preserveseries");
 	$requestvars['publicdatasetid'] = GetVariable("publicdatasetid");
 	$requestvars['publicdownloaddesc'] = GetVariable("publicdownloaddesc");
-	$requestvars['publicdownloadexpire'] = GetVariable("publicdownloadexpire");
 	$requestvars['publicdownloadname'] = GetVariable("publicdownloadname");
-	$requestvars['publicdownloadpassword'] = GetVariable("publicdownloadpassword");
-	$requestvars['publicdownloadregisterrequired'] = GetVariable("publicdownloadregisterrequired");
-	$requestvars['publicdownloadreleasenotes'] = GetVariable("publicdownloadreleasenotes");
-	$requestvars['publicdownloadshareinternal'] = GetVariable("publicdownloadshareinternal");
 	$requestvars['remoteconnid'] = GetVariable("remoteconnid");
 	$requestvars['seriesdata'] = GetVariable("seriesdata");
 	$requestvars['seriesid'] = GetVariable("seriesid");
@@ -4374,10 +4369,19 @@
 					$('.beh').hide();
 					
 					/* only show necessary sections */
-					if ((dest == 'web') || (dest == 'publicdownload') || (dest == 'publicdataset') || (dest == 'localftp') || (dest == 'nfs')) {
+					if ((dest == 'web') || (dest == 'localftp') || (dest == 'nfs') || (dest == 'publicdownload')) {
 						$('.format').show();
 						$('.dirstructure').show();
 						$('.datatoexport').show();
+					}
+
+					/* public downloads are always squirrel packages */
+					if (dest == 'publicdownload') {
+						$('#filetype_squirrel').prop('checked', true);
+						$("[name='filetype']").not('#filetype_squirrel').prop('disabled', true);
+					}
+					else {
+						$("[name='filetype']").prop('disabled', false);
 					}
 					
 					/* check the filetype */
@@ -4539,26 +4543,20 @@
 											$activeTab = "nfs";
 									}
 									
-									if (($GLOBALS['isadmin']) && ($GLOBALS['cfg']['enablepublicdownloads'])) {
+									if (CanCreatePublicDownloads()) {
 										?>
-										<a class="<? if (!$exportDefined) { echo "active"; } ?> item item2" data-tab="tab-publicdownload" onClick="radio_publicdownload.checked=true">
+										<a class="<? if (!$exportDefined) { echo "active"; } ?> item item2" data-tab="tab-publicdownload" onClick="radio_publicdownload.checked=true; CheckDestination()">
 											<div class="ui radio checkbox">
 												<input type="radio" name="destination" id="radio_publicdownload" value="publicdownload" <? if (!$exportDefined) { echo "checked"; } ?> onChange="CheckDestination()">
-												<label>Public Download</label>
-											</div>
-										</a>
-										<a class="item item2" data-tab="tab-publicdataset" onClick="radio_publicdataset.checked=true">
-											<div class="ui radio checkbox">
-												<input type="radio" name="destination" id="radio_publicdataset" value="publicdataset" onChange="CheckDestination()">
-												<label>Add to Public Dataset</label>
+												<label>Public dataset</label>
 											</div>
 										</a>
 										<?
 										$exportDefined = true;
 										if ($activeTab == "")
-											$activeTab = "public";
+											$activeTab = "publicdownload";
 									}
-									
+
 									if ($s_resultoutput != 'subject') {
 										if ($GLOBALS['cfg']['enablerdoc']) {
 											?>
@@ -4620,117 +4618,19 @@
 							</div>
 							<? } ?>
 							
-							<? if (($GLOBALS['isadmin']) && ($GLOBALS['cfg']['enablepublicdownloads'])) { ?>
-							<!-- public download tab -->
-							<div class="ui <? if ($activeTab == "public") { echo "active"; } ?> tab seamless right attached segment" data-tab="tab-publicdownload" style="background-color: #EBF5FB">
-								<div class="ui message">
-									<div class="content">
-										<div class="header">
-											Public download. Anyone with the link can download the dataset.
-										</div>
-										<p>A .zip file named NIDB-<i>####</i> will be written to <code><?=htmlspecialchars($GLOBALS['cfg']['downloaddir'] ?? '')?></code>. A shareable download link will be available on the <b>Data &rarr; Exports &rarr; Public Downloads</b> page</p>
-									</div>
-								</div>
-								
-								<br>
-								
-								<div class="field">
-									Short description
-									<input type="text" name="publicdownloaddesc" maxlength="255">
-									<span class="tiny">Max 255 chars</span>
-								</div>
-
-								<div class="field">
-									Release notes
-									<textarea name="publicdownloadreleasenotes"></textarea>
-								</div>
-
-								<div class="field">
-									Password <i class="small blue question circle outline icon" title="Set a password for the download link, otherwise anyone with the link can download the data. Leave blank for no password"></i>
-									<input type="password" name="publicdownloadpassword">
-								</div>
-
-								<div class="field">
-									<div class="ui checkbox">
-										<input type="checkbox" name="publicdownloadshareinternal" value="1">
-										<label>Share download within this system <i class="small blue question circle outline icon" title="This option allows other users (users within this system, not public users) to modify or delete this public download"></i></label>
-									</div>
-								</div>
-
-								<div class="field">
-									<div class="ui checkbox">
-										<input type="checkbox" name="publicdownloadregisterrequired" value="1" checked>
-										<label>Require registration <i class="small blue question circle outline icon" title="If selected, anyone downloading the files must create an account on NiDB before downloading the file. Useful to keep track of who downloads this download"></i></label>
-									</div>
-								</div>
-
-								<div class="field">
-									Expiration Date <i class="small blue question circle outline icon" title="Time after creating the download when it will be deleted from the system and become unavailable for download"></i>
-									<br>
-									<div class="ui radio checkbox">
-										<input type="radio" name="publicdownloadexpire" value="7" checked>
-										<label>7 days</label>
-									</div>
-									<br>
-									<div class="ui radio checkbox">
-										<input type="radio" name="publicdownloadexpire" value="30">
-										<label>30 days</label>
-									</div>
-									<br>
-									<div class="ui radio checkbox">
-										<input type="radio" name="publicdownloadexpire" value="90">
-										<label>90 days</label>
-									</div>
-									<br>
-									<div class="ui radio checkbox">
-										<input type="radio" name="publicdownloadexpire" value="0">
-										<label>No expiration</label>
-									</div>
-									<br>
-								</div>
-							</div>
-
+							<? if (CanCreatePublicDownloads()) { ?>
 							<!-- public dataset tab -->
-							<div class="ui tab seamless right attached segment" data-tab="tab-publicdataset" style="background-color: #EBF5FB">
+							<div class="ui <? if ($activeTab == "publicdownload") { echo "active"; } ?> tab seamless right attached segment" data-tab="tab-publicdownload" style="background-color: #EBF5FB">
 								<div class="ui message">
 									<div class="content">
-										<div class="header">
-											Add this export to an existing public dataset.
-										</div>
-										<p>A .zip file named NiDB-<i>####</i> will be written to <code><?=htmlspecialchars($GLOBALS['cfg']['downloaddir'] ?? '')?></code>. The download will be available on the <b>Data &rarr; Exports &rarr; Public Datasets</b> page</p>
+										<div class="header">Add to a public dataset</div>
+										<p>The data is exported as a <b>squirrel</b> package and added as a download to the dataset. It appears on the <b>Available Datasets</b> page for the users who can access the dataset once the export is complete. Manage datasets on the <a href="admindownloads.php">Public datasets</a> page</p>
 									</div>
 								</div>
-								<br>
-								<div class="field">
-									<select name="publicdatasetid">
-										<option value="">Select existing public dataset...
-										<?
-											$pdusername = $_SESSION['username'];
-											$sqlstring  = "select publicdataset_id, publicdataset_name from public_datasets where publicdataset_createdby = ?";
-											$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-											mysqli_stmt_bind_param($stmt, 's', $pdusername);
-											$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$pdusername]);
-											mysqli_stmt_close($stmt);
-											while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-												$id = (int)$row['publicdataset_id'];
-												$name = htmlspecialchars($row['publicdataset_name'] ?? '');
-												echo "<option value='$id'>$name</option>";
-											}
-										?>
-									</select>
-								</div>
-								<div class="field">
-									Short name
-									<input type="text" name="publicdownloadname" maxlength="255">
-									<span class="tiny">Max 255 chars</span>
-								</div>
-								<div class="field">
-									Longer description
-									<input type="text" name="publicdownloaddesc">
-								</div>
+								<? PublicDownloadExportFields(); ?>
 							</div>
 							<? } ?>
-							
+
 							<!-- local FTP tab -->
 							<div class="ui <? if ($activeTab == "ftp") { echo "active"; } ?> tab seamless right attached segment" data-tab="tab-localftp" style="background-color: #EBF5FB">
 								<div class="ui message">
@@ -6014,8 +5914,7 @@
 	/* -------------------------------------------- */
 	/* ------- ProcessRequest --------------------- */
 	/* -------------------------------------------- */
-	/* create an export of the selected series. Needs View Data on each series' project; public
-	   download / public dataset destinations publish the data, so they need Edit Data */
+	/* create an export of the selected series. Needs View Data on each series' project */
 	function ProcessRequest($r, $username) {
 
 		$ip = getenv('REMOTE_ADDR');
@@ -6025,16 +5924,15 @@
 
 		/* the destination types the export module handles (dicomae exports come from studies.php). Remote FTP
 		   was never implemented by the export module, and stored the FTP password in plaintext, so it isn't accepted */
-		if (!in_array($destinationtype, array('web', 'publicdownload', 'publicdataset', 'nfs', 'localftp', 'export', 'ndar', 'ndarcsv', 'remotenidb'), true)) {
+		if (!in_array($destinationtype, array('web', 'publicdownload', 'nfs', 'localftp', 'export', 'ndar', 'ndarcsv', 'remotenidb'), true)) {
 			Error("Invalid destination [" . htmlspecialchars($destinationtype) . "]. Export not submitted");
 			return;
 		}
 
-		$ispublic = in_array($destinationtype, array('publicdownload', 'publicdataset'), true);
-		list($seriesids, $skipped) = GetPermittedSearchSeries($modality, $r['seriesid'] ?? '', $ispublic ? 'modifydata' : 'viewdata');
+		list($seriesids, $skipped) = GetPermittedSearchSeries($modality, $r['seriesid'] ?? '', 'viewdata');
 		if ($seriesids === null) return;
 		if (count($seriesids) == 0) {
-			Error("None of the selected series can be exported: you don't have " . ($ispublic ? "Edit Data" : "View Data") . " permission on their projects" . ($ispublic ? " (needed to publish data)" : ""));
+			Error("None of the selected series can be exported: you don't have View Data permission on their projects");
 			return;
 		}
 
@@ -6045,14 +5943,6 @@
 		$remoteftppath = '';
 		$remoteftpport = 21;
 		$remoteconnid = (int)($r['remoteconnid'] ?? 0);
-		$publicdownloaddesc = $r['publicdownloaddesc'] ?? '';
-		$publicdownloadreleasenotes = $r['publicdownloadreleasenotes'] ?? '';
-		$publicdownloadpassword = $r['publicdownloadpassword'] ?? '';
-		$publicdownloadshareinternal = (($r['publicdownloadshareinternal'] ?? '') == 1) ? 1 : 0;
-		$publicdownloadregisterrequired = (($r['publicdownloadregisterrequired'] ?? '') == 1) ? 1 : 0;
-		$publicdownloadexpire = (int)($r['publicdownloadexpire'] ?? 0);
-		$publicdownloadname = $r['publicdownloadname'] ?? '';
-		$publicdatasetid = (int)($r['publicdatasetid'] ?? 0);
 		$bidsreadme = $r['bidsreadme'] ?? '';
 		$bidsflagstudy = $r['bidsflag_study'] ?? '';
 		$bidsflagsubject = $r['bidsflag_subject'] ?? '';
@@ -6116,39 +6006,19 @@
 		}
 		$remoteconnid = ($remoteconnid > 0) ? $remoteconnid : null;
 
-		/* if this is a public download, create the row in the public_download table, and get the ID */
-		$publicDownloadRowID = null;
+		/* public dataset: always a squirrel package. The pending public_downloads row is created here and
+		   filled in by the export module (moduleExport::ExportPublicDownload) */
+		$publicdownloadid = null;
 		if ($destinationtype == "publicdownload") {
-			$sqlstring = "insert into public_downloads (pd_createdate, pd_createdby, pd_desc, pd_notes, pd_password, pd_shareinternal, pd_registerrequired, pd_expiredays, pd_status) values (now(), ?, ?, ?, sha1(?), ?, ?, ?, 'started')";
-			$params = [$username, $publicdownloaddesc, $publicdownloadreleasenotes, $publicdownloadpassword, $publicdownloadshareinternal, $publicdownloadregisterrequired, $publicdownloadexpire];
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 'ssssiii', ...$params);
-			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username, $publicdownloaddesc, $publicdownloadreleasenotes, '********', $publicdownloadshareinternal, $publicdownloadregisterrequired, $publicdownloadexpire]);
-			$publicDownloadRowID = mysqli_insert_id($GLOBALS['linki']);
-			mysqli_stmt_close($stmt);
-		}
-
-		/* if this is a public DATASET download, create the row in the publicdataset_download table, and get the ID */
-		$publicDatasetDownloadRowID = null;
-		if ($destinationtype == "publicdataset") {
-			/* the dataset must be one of the user's own */
-			$sqlstring = "select publicdataset_id from public_datasets where publicdataset_id = ? and publicdataset_createdby = ?";
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 'is', $publicdatasetid, $username);
-			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$publicdatasetid, $username]);
-			$owned = (mysqli_num_rows($result) > 0);
-			mysqli_stmt_close($stmt);
-			if (!$owned) {
-				Error("Public dataset not found. Export not submitted");
+			if ($filetype != "squirrel") {
+				Error("Public dataset downloads must use the squirrel format. Export not submitted");
 				return;
 			}
-			$sqlstring = "insert into publicdataset_downloads (dataset_id, download_name, download_desc) values (?, ?, ?)";
-			$params = [$publicdatasetid, $publicdownloadname, $publicdownloaddesc];
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 'iss', ...$params);
-			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
-			$publicDatasetDownloadRowID = mysqli_insert_id($GLOBALS['linki']);
-			mysqli_stmt_close($stmt);
+			$publicdownloadid = CreatePublicDownloadForExport($r['publicdatasetid'] ?? 0, $r['publicdownloadname'] ?? '', $r['publicdownloaddesc'] ?? '');
+			if ($publicdownloadid < 1) {
+				Error("Export not submitted");
+				return;
+			}
 		}
 
 		/* the flags are SET columns; each list only contains the literal values below, and an
@@ -6200,14 +6070,17 @@
 
 		$setval = function($list) { return (count($list) > 0) ? implode(",", $list) : null; };
 
-		$sqlstring = "insert into exports (username, ip, download_flags, destinationtype, filetype, do_gzip, do_preserveseries, anonymization_level, dirformat, beh_format, beh_dirrootname, beh_dirseriesname, nfsdir, remoteftp_username, remoteftp_password, remoteftp_server, remoteftp_port, remoteftp_path, remoteftp_log, remotenidb_connectionid, publicdownloadid, publicdatasetid, bidsreadme, nifti_flags, bids_flags, squirrel_flags, nda_flags, squirrel_title, squirrel_desc, submitdate, status) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), 'submitted')";
-		$params = [$username, $ip, $setval($downloadflags), $destinationtype, $filetype, $gzip, $preserveseries, $anonymize, $dirformat, $behformat, $behdirnameroot, $behdirnameseries, $nfsdir, $remoteftpusername, $remoteftppassword, $remoteftpserver, $remoteftpport, $remoteftppath, $remoteconnid, $publicDownloadRowID, $publicDatasetDownloadRowID, $bidsreadme, $setval($niftiflags), $setval($bidsflags), $setval($squirrelflags), $setval($ndaflags), $squirreltitle, $squirreldesc];
+		$sqlstring = "insert into exports (username, ip, download_flags, destinationtype, filetype, do_gzip, do_preserveseries, anonymization_level, dirformat, beh_format, beh_dirrootname, beh_dirseriesname, nfsdir, remoteftp_username, remoteftp_password, remoteftp_server, remoteftp_port, remoteftp_path, remoteftp_log, remotenidb_connectionid, publicdownloadid, bidsreadme, nifti_flags, bids_flags, squirrel_flags, nda_flags, squirrel_title, squirrel_desc, submitdate, status) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), 'submitted')";
+		$params = [$username, $ip, $setval($downloadflags), $destinationtype, $filetype, $gzip, $preserveseries, $anonymize, $dirformat, $behformat, $behdirnameroot, $behdirnameseries, $nfsdir, $remoteftpusername, $remoteftppassword, $remoteftpserver, $remoteftpport, $remoteftppath, $remoteconnid, $publicdownloadid, $bidsreadme, $setval($niftiflags), $setval($bidsflags), $setval($squirrelflags), $setval($ndaflags), $squirreltitle, $squirreldesc];
 		$logparams = $params;
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 'sssssiiissssssssisiiisssssss', ...$params);
+		mysqli_stmt_bind_param($stmt, 'sssssiiissssssssisiisssssss', ...$params);
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $logparams);
 		$exportRowID = mysqli_insert_id($GLOBALS['linki']);
 		mysqli_stmt_close($stmt);
+		if ($publicdownloadid !== null) {
+			LinkPublicDownloadExport($publicdownloadid, $exportRowID);
+		}
 
 		/* insert all of the series into the exportseries table. (The modality was validated above:
 		   the export module builds a table name from it, and series IDs collide across modalities) */

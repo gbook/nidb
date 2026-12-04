@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost
--- Generation Time: Dec 01, 2026 at 03:18 PM
+-- Generation Time: Dec 04, 2026 at 07:51 PM
 -- Server version: 10.5.29-MariaDB
 -- PHP Version: 8.3.33
 
@@ -2813,23 +2813,17 @@ CREATE TABLE `psg_series` (
 -- --------------------------------------------------------
 
 --
--- Table structure for table `publicdataset_downloads`
+-- Table structure for table `publicdataset_user`
 --
 
-CREATE TABLE `publicdataset_downloads` (
-  `publicdownload_id` bigint(20) NOT NULL,
-  `dataset_id` bigint(20) DEFAULT NULL,
-  `download_name` varchar(255) DEFAULT NULL,
-  `download_desc` text DEFAULT NULL,
-  `download_zipsize` bigint(20) NOT NULL DEFAULT 0 COMMENT 'size in bytes',
-  `download_unzipsize` bigint(20) NOT NULL DEFAULT 0 COMMENT 'size in bytes',
-  `download_numfiles` bigint(20) NOT NULL DEFAULT 0,
-  `download_filelist` text DEFAULT NULL,
-  `download_packageformat` varchar(255) DEFAULT NULL,
-  `download_imageformat` varchar(255) DEFAULT NULL,
-  `download_key` varchar(255) DEFAULT NULL,
-  `download_numdownloads` bigint(20) NOT NULL DEFAULT 0
-) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci;
+CREATE TABLE `publicdataset_user` (
+  `publicdatasetuser_id` int(11) NOT NULL,
+  `publicdataset_id` bigint(20) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `allow_access` tinyint(1) NOT NULL COMMENT 'true if the user is allowed access to this dataset',
+  `access_createdate` datetime NOT NULL COMMENT 'creation date of the access',
+  `access_expiredate` datetime DEFAULT NULL COMMENT 'expire dates are open-ended by default'
+) ENGINE=Aria DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci;
 
 -- --------------------------------------------------------
 
@@ -2839,14 +2833,10 @@ CREATE TABLE `publicdataset_downloads` (
 
 CREATE TABLE `public_datasets` (
   `publicdataset_id` bigint(20) NOT NULL,
-  `publicdataset_name` varchar(255) DEFAULT NULL,
-  `publicdataset_desc` text DEFAULT NULL,
-  `publicdataset_startdate` datetime DEFAULT NULL,
-  `publicdataset_enddate` datetime DEFAULT NULL,
-  `publicdataset_flags` set('REQUIRES_REGISTRATION','REQUIRES_APPROVAL','') DEFAULT NULL,
-  `publicdataset_createdate` datetime NOT NULL DEFAULT current_timestamp(),
-  `publicdataset_createdby` varchar(255) DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci;
+  `dataset_name` varchar(255) NOT NULL,
+  `dataset_owner` varchar(255) NOT NULL COMMENT 'username of the creator',
+  `dataset_desc` text DEFAULT NULL
+) ENGINE=Aria DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci;
 
 -- --------------------------------------------------------
 
@@ -2855,35 +2845,26 @@ CREATE TABLE `public_datasets` (
 --
 
 CREATE TABLE `public_downloads` (
-  `pd_id` int(11) NOT NULL,
-  `pd_createdate` datetime DEFAULT NULL,
-  `pd_expiredate` datetime DEFAULT NULL,
-  `pd_expiredays` int(11) DEFAULT NULL,
-  `pd_createdby` varchar(50) NOT NULL COMMENT 'userid of the owner',
-  `pd_zippedsize` double DEFAULT 0,
-  `pd_unzippedsize` double DEFAULT 0,
-  `pd_filename` varchar(255) DEFAULT NULL,
-  `pd_desc` varchar(255) DEFAULT NULL,
-  `pd_notes` longtext DEFAULT NULL,
-  `pd_filecontents` longtext DEFAULT NULL,
-  `pd_shareinternal` tinyint(1) DEFAULT NULL,
-  `pd_ispublic` tinyint(1) DEFAULT NULL,
-  `pd_registerrequired` tinyint(1) DEFAULT NULL,
-  `pd_password` varchar(255) DEFAULT NULL,
-  `pd_status` varchar(50) DEFAULT NULL,
-  `pd_key` varchar(255) DEFAULT NULL,
-  `pd_numdownloads` bigint(20) NOT NULL DEFAULT 0,
-  `publicdownload_id` bigint(20) NOT NULL,
-  `dataset_id` bigint(20) DEFAULT NULL,
-  `download_name` varchar(255) DEFAULT NULL,
-  `download_desc` text DEFAULT NULL,
-  `download_zipsize` bigint(20) NOT NULL DEFAULT 0 COMMENT 'size in bytes',
-  `download_unzipsize` bigint(20) NOT NULL DEFAULT 0 COMMENT 'size in bytes',
-  `download_numfiles` bigint(20) NOT NULL DEFAULT 0,
-  `download_filelist` text DEFAULT NULL,
-  `download_packageformat` varchar(255) DEFAULT NULL,
-  `download_imageformat` varchar(255) DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci ROW_FORMAT=DYNAMIC;
+  `publicdownload_id` int(11) NOT NULL,
+  `publicdataset_id` bigint(20) NOT NULL,
+  `download_name` varchar(255) NOT NULL COMMENT 'Displayed name of the download',
+  `download_filename` varchar(255) NOT NULL COMMENT 'filename only, not filepath',
+  `download_desc` text NOT NULL COMMENT 'description of the download',
+  `compressed_size` bigint(20) NOT NULL DEFAULT 0 COMMENT 'compressed size in bytes',
+  `uncompressed_size` bigint(20) NOT NULL DEFAULT 0 COMMENT 'uncompressed size. will be the same as compressed_size if the file is not a compressed format',
+  `download_format` enum('squirrel','7zip','zip','othercompressed') NOT NULL,
+  `download_status` enum('pending','running','complete','error') NOT NULL DEFAULT 'pending',
+  `export_id` int(11) DEFAULT NULL COMMENT 'export that created this download; NULL for uploaded files',
+  `download_createdate` datetime NOT NULL DEFAULT current_timestamp(),
+  `num_subjects` bigint(20) DEFAULT NULL,
+  `num_studies` bigint(20) DEFAULT NULL,
+  `num_series` bigint(20) DEFAULT NULL,
+  `num_observations` int(11) DEFAULT NULL,
+  `num_interventions` int(11) DEFAULT NULL,
+  `num_analysis` int(11) DEFAULT NULL,
+  `num_pipelines` int(11) DEFAULT NULL,
+  `num_experiments` int(11) DEFAULT NULL
+) ENGINE=Aria DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci;
 
 -- --------------------------------------------------------
 
@@ -4848,10 +4829,12 @@ ALTER TABLE `psg_series`
   ADD KEY `ishidden` (`ishidden`);
 
 --
--- Indexes for table `publicdataset_downloads`
+-- Indexes for table `publicdataset_user`
 --
-ALTER TABLE `publicdataset_downloads`
-  ADD PRIMARY KEY (`publicdownload_id`);
+ALTER TABLE `publicdataset_user`
+  ADD PRIMARY KEY (`publicdatasetuser_id`),
+  ADD UNIQUE KEY `publicdataset_user` (`publicdataset_id`,`user_id`),
+  ADD KEY `user_id` (`user_id`);
 
 --
 -- Indexes for table `public_datasets`
@@ -4863,7 +4846,8 @@ ALTER TABLE `public_datasets`
 -- Indexes for table `public_downloads`
 --
 ALTER TABLE `public_downloads`
-  ADD PRIMARY KEY (`pd_id`);
+  ADD PRIMARY KEY (`publicdownload_id`),
+  ADD KEY `publicdataset_id` (`publicdataset_id`);
 
 --
 -- Indexes for table `qc_modules`
@@ -5972,10 +5956,10 @@ ALTER TABLE `psg_series`
   MODIFY `psgseries_id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
--- AUTO_INCREMENT for table `publicdataset_downloads`
+-- AUTO_INCREMENT for table `publicdataset_user`
 --
-ALTER TABLE `publicdataset_downloads`
-  MODIFY `publicdownload_id` bigint(20) NOT NULL AUTO_INCREMENT;
+ALTER TABLE `publicdataset_user`
+  MODIFY `publicdatasetuser_id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `public_datasets`
@@ -5987,7 +5971,7 @@ ALTER TABLE `public_datasets`
 -- AUTO_INCREMENT for table `public_downloads`
 --
 ALTER TABLE `public_downloads`
-  MODIFY `pd_id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `publicdownload_id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `qc_modules`
