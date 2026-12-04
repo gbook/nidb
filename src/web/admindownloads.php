@@ -1,0 +1,1423 @@
+<?
+ // ------------------------------------------------------------------------------
+ // NiDB admindownloads.php
+ // Copyright (C) 2004 - 2026
+ // Gregory A Book <gregory.book@hhchealth.org> <gbook@gbook.org>
+ // Olin Neuropsychiatry Research Center, Hartford Hospital
+ // ------------------------------------------------------------------------------
+ // GPLv3 License:
+
+ // This program is free software: you can redistribute it and/or modify
+ // it under the terms of the GNU General Public License as published by
+ // the Free Software Foundation, either version 3 of the License, or
+ // (at your option) any later version.
+
+ // This program is distributed in the hope that it will be useful,
+ // but WITHOUT ANY WARRANTY; without even the implied warranty of
+ // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ // GNU General Public License for more details.
+
+ // You should have received a copy of the GNU General Public License
+ // along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ // ------------------------------------------------------------------------------
+
+
+/* Manage public datasets and their downloads. Admins and site admins only; any admin can manage any
+   dataset. Users see the datasets on publicdatasets.php (Available Datasets) and download through
+   publicdownload.php. Design: doc/public-downloads.md */
+
+	define("LEGIT_REQUEST", true);
+
+	session_start();
+	ob_start(); /* buffer output for POST/Redirect/GET (see functions.php RedirectTo/ShowFlashMessage) */
+?>
+
+<html>
+	<head>
+		<link rel="icon" type="image/png" href="images/squirrel.png">
+		<title>NiDB - Manage Public Datasets</title>
+	</head>
+
+<body>
+	<div id="wrapper">
+<?
+	require "functions.php";
+	require "includes_php.php";
+	require "includes_html.php";
+	require "menu.php";
+
+	if (!IsAdminUser()) {
+		Error("This account does not have permissions to view this page");
+	}
+	/* an upload larger than post_max_size arrives with an empty $_POST (no action, no CSRF token), so
+	   say why instead of showing a generic "could not be verified" error */
+	elseif ((($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') && empty($_POST) && ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0)) {
+		Error("The upload is larger than this server allows (" . htmlspecialchars(MaxUploadSizeString()) . "). For a larger file, copy it into <code>" . htmlspecialchars($GLOBALS['cfg']['downloaddir'] ?? '') . "</code> on the server and add it from there. Nothing was added");
+		DisplayDatasetList();
+	}
+	else {
+		/* ----- setup variables ----- */
+		/* mutating actions require a POST with this session's CSRF token */
+		$action = GetSafeAction(array("adddataset", "updatedataset", "deletedataset", "adddownload", "updatedownload", "deletedownload", "addgrant", "updategrant", "deletegrant"));
+		$datasetid = (int)GetVariable("datasetid");
+		$datasetname = trim((string)GetVariable("datasetname"));
+		$datasetdesc = (string)GetVariable("datasetdesc");
+		$downloadid = (int)GetVariable("downloadid");
+		$grantid = (int)GetVariable("grantid");
+		$userid = (int)GetVariable("userid");
+		$allow = (int)GetVariable("allow");
+		$expiredate = (string)GetVariable("expiredate");
+		/* download details (add and edit forms) */
+		$dl = array(
+			'name' => trim((string)GetVariable("downloadname")),
+			'desc' => (string)GetVariable("downloaddesc"),
+			'format' => (string)GetVariable("downloadformat"),
+			'source' => (string)GetVariable("source"),
+			'serverpath' => trim((string)GetVariable("serverpath")),
+			'counts' => array(),
+		);
+		foreach (array_keys(DownloadCountFields()) as $col) {
+			$dl['counts'][$col] = GetVariable($col);
+		}
+
+		/* determine action */
+		switch ($action) {
+			case "adddatasetform":
+				DisplayDatasetForm("add", 0);
+				break;
+			case "editdatasetform":
+				DisplayDatasetForm("edit", $datasetid);
+				break;
+			case "viewdataset":
+				DisplayDataset($datasetid);
+				break;
+			case "adddownloadform":
+				DisplayDownloadForm("add", $datasetid, 0);
+				break;
+			case "editdownloadform":
+				DisplayDownloadForm("edit", 0, $downloadid);
+				break;
+			case "adddownload":
+				ob_start();
+				AddDownload($datasetid, $dl);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo("admindownloads.php?action=viewdataset&datasetid=$datasetid");
+				break;
+			case "updatedownload":
+				ob_start();
+				/* returns the dataset the download is in afterwards (it may have been moved), or 0 */
+				$datasetid = UpdateDownload($downloadid, $datasetid, $dl);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo(($datasetid > 0) ? "admindownloads.php?action=viewdataset&datasetid=$datasetid" : "admindownloads.php");
+				break;
+			case "deletedownload":
+				ob_start();
+				$datasetid = DeleteDownload($downloadid);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo(($datasetid > 0) ? "admindownloads.php?action=viewdataset&datasetid=$datasetid" : "admindownloads.php");
+				break;
+			/* mutating actions use POST/Redirect/GET so a refresh/Back doesn't re-submit */
+			case "adddataset":
+				ob_start();
+				AddDataset($datasetname, $datasetdesc);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo("admindownloads.php");
+				break;
+			case "updatedataset":
+				ob_start();
+				UpdateDataset($datasetid, $datasetname, $datasetdesc);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo("admindownloads.php");
+				break;
+			case "deletedataset":
+				ob_start();
+				DeleteDataset($datasetid);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo("admindownloads.php");
+				break;
+			case "addgrant":
+				ob_start();
+				AddGrant($datasetid, $userid, $expiredate);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo("admindownloads.php?action=viewdataset&datasetid=$datasetid");
+				break;
+			case "updategrant":
+				ob_start();
+				$datasetid = UpdateGrant($grantid, $allow, $expiredate);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo(($datasetid > 0) ? "admindownloads.php?action=viewdataset&datasetid=$datasetid" : "admindownloads.php");
+				break;
+			case "deletegrant":
+				ob_start();
+				$datasetid = DeleteGrant($grantid);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo(($datasetid > 0) ? "admindownloads.php?action=viewdataset&datasetid=$datasetid" : "admindownloads.php");
+				break;
+			default:
+				DisplayDatasetList();
+		}
+	}
+
+
+	/* ------------------------------------ functions ------------------------------------ */
+
+	/* -------------------------------------------- */
+	/* ------- GetDataset ------------------------- */
+	/* -------------------------------------------- */
+	/* the public_datasets row, or null if it doesn't exist */
+	function GetDataset($datasetid) {
+		$datasetid = (int)$datasetid;
+		if ($datasetid < 1) return null;
+
+		$sqlstring = "select * from public_datasets where publicdataset_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
+		mysqli_stmt_close($stmt);
+		$row = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		return $row ?: null;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DatasetNameError ------------------- */
+	/* -------------------------------------------- */
+	/* "" if the name can be used for this dataset, otherwise the reason it can't. Names must be unique
+	   (case-insensitive) so datasets can be told apart in lists and dropdowns. $datasetid is the dataset
+	   being edited, or 0 for a new one */
+	function DatasetNameError($datasetname, $datasetid) {
+		if ($datasetname == "")
+			return "The dataset name is required";
+		if (mb_strlen($datasetname) > 255)
+			return "The dataset name must be 255 characters or fewer";
+
+		$datasetid = (int)$datasetid;
+		$sqlstring = "select publicdataset_id from public_datasets where lower(dataset_name) = lower(?) and publicdataset_id <> ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'si', $datasetname, $datasetid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetname, $datasetid]);
+		$exists = ($result && (mysqli_num_rows($result) > 0));
+		mysqli_stmt_close($stmt);
+		if ($exists)
+			return "A dataset named [" . htmlspecialchars($datasetname) . "] already exists";
+
+		return "";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- AddDataset ------------------------- */
+	/* -------------------------------------------- */
+	function AddDataset($datasetname, $datasetdesc) {
+		$err = DatasetNameError($datasetname, 0);
+		if ($err != "") {
+			Error("$err. Dataset not created");
+			return;
+		}
+
+		$owner = (string)($GLOBALS['username'] ?? '');
+		$sqlstring = "insert into public_datasets (dataset_name, dataset_owner, dataset_desc) values (?, ?, ?)";
+		$params = [$datasetname, $owner, $datasetdesc];
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'sss', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		mysqli_stmt_close($stmt);
+
+		Notice("Dataset <b>" . htmlspecialchars($datasetname) . "</b> created", "Created");
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- UpdateDataset ---------------------- */
+	/* -------------------------------------------- */
+	/* changes the name and description. The owner is the record of who created the dataset, so it is
+	   not changed */
+	function UpdateDataset($datasetid, $datasetname, $datasetdesc) {
+		$datasetid = (int)$datasetid;
+		if (GetDataset($datasetid) === null) {
+			Error("Dataset not found");
+			return;
+		}
+
+		$err = DatasetNameError($datasetname, $datasetid);
+		if ($err != "") {
+			Error("$err. Dataset not updated");
+			return;
+		}
+
+		$sqlstring = "update public_datasets set dataset_name = ?, dataset_desc = ? where publicdataset_id = ?";
+		$params = [$datasetname, $datasetdesc, $datasetid];
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ssi', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		mysqli_stmt_close($stmt);
+
+		Notice("Dataset <b>" . htmlspecialchars($datasetname) . "</b> updated", "Updated");
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DeleteDataset ---------------------- */
+	/* -------------------------------------------- */
+	/* only an empty dataset can be deleted. Its access grants are deleted with it */
+	function DeleteDataset($datasetid) {
+		$datasetid = (int)$datasetid;
+		$ds = GetDataset($datasetid);
+		if ($ds === null) {
+			Error("Dataset not found");
+			return;
+		}
+
+		$sqlstring = "select count(*) 'count' from public_downloads where publicdataset_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
+		$row = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		mysqli_stmt_close($stmt);
+		$numdownloads = (int)($row['count'] ?? 0);
+		if ($numdownloads > 0) {
+			Error("Dataset <b>" . htmlspecialchars($ds['dataset_name'] ?? '') . "</b> still contains $numdownloads download" . (($numdownloads == 1) ? "" : "s") . ". Delete or move the downloads first. Dataset not deleted");
+			return;
+		}
+
+		$sqlstring = "delete from publicdataset_user where publicdataset_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
+		mysqli_stmt_close($stmt);
+
+		$sqlstring = "delete from public_datasets where publicdataset_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
+		mysqli_stmt_close($stmt);
+
+		Notice("Dataset <b>" . htmlspecialchars($ds['dataset_name'] ?? '') . "</b> deleted", "Deleted");
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DisplayDatasetForm ----------------- */
+	/* -------------------------------------------- */
+	function DisplayDatasetForm($type, $datasetid) {
+		if ($type == "edit") {
+			$ds = GetDataset($datasetid);
+			if ($ds === null) {
+				Error("Dataset not found");
+				DisplayDatasetList();
+				return;
+			}
+			$name = $ds['dataset_name'] ?? '';
+			$desc = $ds['dataset_desc'] ?? '';
+			$owner = $ds['dataset_owner'] ?? '';
+			$formaction = "updatedataset";
+			$title = "Edit dataset";
+			$submitlabel = "Update";
+		}
+		else {
+			$name = "";
+			$desc = "";
+			$owner = (string)($GLOBALS['username'] ?? '');
+			$formaction = "adddataset";
+			$title = "New dataset";
+			$submitlabel = "Create";
+		}
+		?>
+		<div class="ui text container">
+			<h2 class="ui header"><?=$title?></h2>
+			<form method="post" action="admindownloads.php" class="ui form">
+				<?=CSRFTokenField()?>
+				<input type="hidden" name="action" value="<?=$formaction?>">
+				<input type="hidden" name="datasetid" value="<?=(int)$datasetid?>">
+				<div class="required field">
+					<label>Name</label>
+					<input type="text" name="datasetname" maxlength="255" required value="<?=htmlspecialchars($name)?>">
+				</div>
+				<div class="field">
+					<label>Description</label>
+					<textarea name="datasetdesc" rows="6"><?=htmlspecialchars($desc)?></textarea>
+				</div>
+				<div class="field">
+					<label>Owner</label>
+					<?=htmlspecialchars($owner)?>
+				</div>
+				<button type="submit" class="ui primary button"><?=$submitlabel?></button>
+				<a href="admindownloads.php" class="ui button">Cancel</a>
+			</form>
+		</div>
+		<?
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DisplayDatasetList ----------------- */
+	/* -------------------------------------------- */
+	function DisplayDatasetList() {
+		ShowFlashMessage(); /* show any message from a mutating action that redirected here (PRG) */
+
+		/* datasets, with their number of downloads and access grants */
+		$sqlstring = "select d.*, (select count(*) from public_downloads dl where dl.publicdataset_id = d.publicdataset_id) 'numdownloads', (select count(*) from publicdataset_user pu where pu.publicdataset_id = d.publicdataset_id) 'numgrants' from public_datasets d order by d.dataset_name";
+		$result = MySQLiQuery($sqlstring, __FILE__, __LINE__);
+		if (is_array($result)) $result = null; /* query error (already displayed) */
+		?>
+		<div class="ui container">
+			<h2 class="ui header">
+				Manage Public Datasets
+				<div class="sub header">Datasets and their downloads, shown to users on the <a href="publicdatasets.php">Available Datasets</a> page</div>
+			</h2>
+
+			<? if (empty($GLOBALS['cfg']['enablepublicdownloads'])) { ?>
+			<div class="ui warning message">
+				Public downloads are turned off (<code>enablepublicdownloads</code> in the NiDB settings). Datasets can be managed here, but users can't see or download them
+			</div>
+			<? } ?>
+
+			<a href="admindownloads.php?action=adddatasetform" class="ui primary button"><i class="plus icon"></i> New dataset</a>
+			<br><br>
+
+			<table class="ui celled table">
+				<thead>
+					<tr>
+						<th>Name</th>
+						<th>Owner</th>
+						<th>Downloads</th>
+						<th>Access</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?
+				$numrows = 0;
+				while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+					$numrows++;
+					$id = (int)$row['publicdataset_id'];
+					$name = $row['dataset_name'] ?? '';
+					$desc = trim($row['dataset_desc'] ?? '');
+					$numdownloads = (int)$row['numdownloads'];
+					$numgrants = (int)$row['numgrants'];
+					?>
+					<tr>
+						<td>
+							<a href="admindownloads.php?action=viewdataset&datasetid=<?=$id?>"><b><?=htmlspecialchars($name)?></b></a>
+							<? if ($desc != '') { ?><br><span class="ui small grey text"><?=nl2br(htmlspecialchars($desc))?></span><? } ?>
+						</td>
+						<td><?=htmlspecialchars($row['dataset_owner'] ?? '')?></td>
+						<td><?=$numdownloads?></td>
+						<td>
+							<? if ($numgrants > 0) { ?>
+								<span class="ui small orange basic label">Restricted</span> <?=$numgrants?> user<?=($numgrants == 1) ? "" : "s"?>
+							<? } else { ?>
+								<span class="ui small green basic label">All users</span>
+							<? } ?>
+						</td>
+						<td style="white-space: nowrap">
+							<a href="admindownloads.php?action=viewdataset&datasetid=<?=$id?>" class="ui small basic button"><i class="folder open icon"></i> Downloads</a>
+							<a href="admindownloads.php?action=editdatasetform&datasetid=<?=$id?>" class="ui small basic button"><i class="edit icon"></i> Edit</a>
+							<?
+							if ($numdownloads > 0) {
+								?><button class="ui small basic disabled button" title="Delete or move this dataset's downloads before deleting it"><i class="trash icon"></i> Delete</button><?
+							}
+							else {
+								PostActionButton("admindownloads.php", array("action" => "deletedataset", "datasetid" => $id), '<i class="trash icon"></i> Delete', "ui small basic red button", "Delete the dataset [$name]?");
+							}
+							?>
+						</td>
+					</tr>
+					<?
+				}
+				if ($numrows == 0) {
+					?><tr><td colspan="5" class="center aligned"><span class="ui grey text">No datasets yet</span></td></tr><?
+				}
+				?>
+				</tbody>
+			</table>
+		</div>
+		<?
+	}
+
+	/* ==================================== downloads ==================================== */
+
+	/* -------------------------------------------- */
+	/* ------- DownloadCountFields ---------------- */
+	/* -------------------------------------------- */
+	/* the hand-entered count columns of public_downloads => label. Never filled in automatically */
+	function DownloadCountFields() {
+		return array(
+			'num_subjects' => 'Subjects',
+			'num_studies' => 'Studies',
+			'num_series' => 'Series',
+			'num_observations' => 'Observations',
+			'num_interventions' => 'Interventions',
+			'num_analysis' => 'Analyses',
+			'num_pipelines' => 'Pipelines',
+			'num_experiments' => 'Experiments',
+		);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DownloadFormats -------------------- */
+	/* -------------------------------------------- */
+	/* the values of public_downloads.download_format => label */
+	function DownloadFormats() {
+		return array(
+			'squirrel' => 'squirrel',
+			'zip' => 'zip',
+			'7zip' => '7-Zip',
+			'othercompressed' => 'Other',
+		);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DetectFormat ----------------------- */
+	/* -------------------------------------------- */
+	/* download_format from a file name's extension */
+	function DetectFormat($filename) {
+		$ext = strtolower(pathinfo((string)$filename, PATHINFO_EXTENSION));
+		switch ($ext) {
+			case "sqrl": return "squirrel";
+			case "zip": return "zip";
+			case "7z": return "7zip";
+			default: return "othercompressed";
+		}
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- IniBytes --------------------------- */
+	/* -------------------------------------------- */
+	/* a php.ini size ("512M", "2G", "100000") in bytes */
+	function IniBytes($value) {
+		$value = trim((string)$value);
+		if ($value === "") return 0;
+		$bytes = (float)$value;
+		switch (strtolower(substr($value, -1))) {
+			case 'g': $bytes *= 1024; /* fall through */
+			case 'm': $bytes *= 1024; /* fall through */
+			case 'k': $bytes *= 1024;
+		}
+		return (int)$bytes;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- MaxUploadSizeString ---------------- */
+	/* -------------------------------------------- */
+	/* the largest browser upload PHP accepts: the smaller of upload_max_filesize and post_max_size
+	   (post_max_size 0 means no limit). Plain text */
+	function MaxUploadSizeString() {
+		if (!ini_get('file_uploads'))
+			return "uploads are turned off in php.ini";
+		$max = IniBytes(ini_get('upload_max_filesize'));
+		$post = IniBytes(ini_get('post_max_size'));
+		if (($post > 0) && ($post < $max))
+			$max = $post;
+		return str_replace('&nbsp;', ' ', HumanReadableFilesize($max));
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SafeDownloadFilename --------------- */
+	/* -------------------------------------------- */
+	/* a file name that is safe to store and serve: no directory part, only letters, digits, '.', '_'
+	   and '-', no leading dot, at most 200 characters (the end, with the extension, is kept) */
+	function SafeDownloadFilename($name) {
+		$name = basename(str_replace('\\', '/', (string)$name));
+		$name = preg_replace('/[^A-Za-z0-9._-]+/', '_', $name);
+		$name = ltrim($name, '.');
+		if (strlen($name) > 200)
+			$name = substr($name, -200);
+		if ($name == "")
+			$name = "download";
+		return $name;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ArchiveUncompressedSize ------------ */
+	/* -------------------------------------------- */
+	/* total unzipped size of a zip or squirrel file, or its own size for any other format, or if it
+	   can't be read */
+	function ArchiveUncompressedSize($path, $format) {
+		$size = (int)@filesize($path);
+		if (in_array($format, array('zip', 'squirrel'), true) && class_exists('ZipArchive')) {
+			$zip = new ZipArchive();
+			if ($zip->open($path) === true) {
+				$total = 0;
+				for ($i = 0; $i < $zip->numFiles; $i++) {
+					$stat = $zip->statIndex($i);
+					$total += (int)($stat['size'] ?? 0);
+				}
+				$zip->close();
+				return $total;
+			}
+		}
+		return $size;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ResolveServerPath ------------------ */
+	/* -------------------------------------------- */
+	/* the real path of an existing file inside [downloaddir], from a path relative to [downloaddir] or
+	   an absolute one. Symlinks are resolved first, so a link pointing outside [downloaddir] is refused.
+	   Files already under [downloaddir]/public (other downloads) are refused. Returns "" and sets $err
+	   if the file can't be used */
+	function ResolveServerPath($input, &$err) {
+		$err = "";
+		$base = realpath(rtrim(trim($GLOBALS['cfg']['downloaddir'] ?? ''), "/"));
+		if (($base === false) || ($base == "/")) {
+			$err = "The download directory [downloaddir] is not set or does not exist";
+			return "";
+		}
+		$input = trim((string)$input);
+		if ($input == "") {
+			$err = "Enter the path of a file in the download directory";
+			return "";
+		}
+
+		$candidate = (substr($input, 0, 1) == "/") ? $input : "$base/$input";
+		$real = realpath($candidate);
+		if (($real === false) || !is_file($real)) {
+			$err = "File [" . htmlspecialchars($input) . "] not found";
+			return "";
+		}
+		if (strpos($real, "$base/") !== 0) {
+			$err = "File [" . htmlspecialchars($input) . "] is not inside the download directory <code>" . htmlspecialchars($base) . "</code>";
+			return "";
+		}
+		if (strpos($real, "$base/public/") === 0) {
+			$err = "File [" . htmlspecialchars($input) . "] already belongs to a public download";
+			return "";
+		}
+		if (!is_readable($real)) {
+			$err = "File [" . htmlspecialchars($input) . "] can't be read by the web server";
+			return "";
+		}
+		return $real;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ParseCounts ------------------------ */
+	/* -------------------------------------------- */
+	/* the count fields as column => int, or null when left blank. Sets $err for a value that isn't a
+	   whole number of 0 or more */
+	function ParseCounts($counts, &$err) {
+		$err = "";
+		$parsed = array();
+		foreach (DownloadCountFields() as $col => $label) {
+			$v = trim((string)($counts[$col] ?? ''));
+			if ($v === "") {
+				$parsed[$col] = null;
+			}
+			elseif (ctype_digit($v) && (strlen($v) <= 15)) {
+				$parsed[$col] = (int)$v;
+			}
+			else {
+				$err = "$label must be a whole number of 0 or more, or blank";
+				return null;
+			}
+		}
+		return $parsed;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DownloadNameError ------------------ */
+	/* -------------------------------------------- */
+	function DownloadNameError($name) {
+		if ($name == "")
+			return "The download name is required";
+		if (mb_strlen($name) > 255)
+			return "The download name must be 255 characters or fewer";
+		return "";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- GetDownload ------------------------ */
+	/* -------------------------------------------- */
+	/* the public_downloads row, or null if it doesn't exist */
+	function GetDownload($downloadid) {
+		$downloadid = (int)$downloadid;
+		if ($downloadid < 1) return null;
+
+		$sqlstring = "select * from public_downloads where publicdownload_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $downloadid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$downloadid]);
+		mysqli_stmt_close($stmt);
+		$row = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		return $row ?: null;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- RemoveDownloadFiles ---------------- */
+	/* -------------------------------------------- */
+	/* deletes a download's file and its [downloaddir]/public/<id> directory. Returns false (with an
+	   error shown) if the file exists but couldn't be deleted */
+	function RemoveDownloadFiles($downloadid, $filename) {
+		$path = GetPublicDownloadPath($downloadid, $filename);
+		if (($path != "") && (file_exists($path) || is_link($path))) {
+			if (!@unlink($path)) {
+				Error("Unable to delete the file <code>" . htmlspecialchars($path) . "</code>. Check its permissions");
+				return false;
+			}
+		}
+		$dir = GetPublicDownloadDir($downloadid);
+		if (($dir != "") && is_dir($dir) && !@rmdir($dir)) {
+			Warning("The directory <code>" . htmlspecialchars($dir) . "</code> is not empty and was left in place");
+		}
+		return true;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- AddDownload ------------------------ */
+	/* -------------------------------------------- */
+	/* adds a download from an existing file: uploaded from the browser, or a file inside [downloaddir].
+	   A server file is hard-linked into [downloaddir]/public/<id>/ when possible (instant, and the
+	   original can then be deleted), otherwise copied. The original is never moved */
+	function AddDownload($datasetid, $dl) {
+		$datasetid = (int)$datasetid;
+		if (GetDataset($datasetid) === null) {
+			Error("Dataset not found. Download not added");
+			return;
+		}
+
+		$err = DownloadNameError($dl['name']);
+		if ($err == "") $counts = ParseCounts($dl['counts'], $err);
+		if ($err != "") {
+			Error("$err. Download not added");
+			return;
+		}
+
+		/* the source file */
+		if ($dl['source'] == "upload") {
+			$f = $_FILES['uploadfile'] ?? null;
+			$uploaderr = is_array($f) ? (int)($f['error'] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE;
+			if (($uploaderr == UPLOAD_ERR_INI_SIZE) || ($uploaderr == UPLOAD_ERR_FORM_SIZE)) {
+				Error("The file is larger than this server allows for uploads (" . htmlspecialchars(MaxUploadSizeString()) . "). Copy it into <code>" . htmlspecialchars($GLOBALS['cfg']['downloaddir'] ?? '') . "</code> on the server and add it from there. Download not added");
+				return;
+			}
+			if ($uploaderr == UPLOAD_ERR_NO_FILE) {
+				Error("No file was chosen. Download not added");
+				return;
+			}
+			if (($uploaderr != UPLOAD_ERR_OK) || !is_uploaded_file($f['tmp_name'])) {
+				Error("The upload failed (error $uploaderr). Download not added");
+				return;
+			}
+			$srcpath = $f['tmp_name'];
+			$origname = (string)$f['name'];
+		}
+		elseif ($dl['source'] == "server") {
+			$srcpath = ResolveServerPath($dl['serverpath'], $err);
+			if ($srcpath == "") {
+				Error("$err. Download not added");
+				return;
+			}
+			$origname = basename($srcpath);
+		}
+		else {
+			Error("Choose where the file comes from. Download not added");
+			return;
+		}
+
+		$filename = SafeDownloadFilename($origname);
+		$formats = DownloadFormats();
+		$format = isset($formats[$dl['format']]) ? $dl['format'] : DetectFormat($filename);
+
+		/* the row comes first, because its id names the directory */
+		$cols = array_keys($counts);
+		$sqlstring = "insert into public_downloads (publicdataset_id, download_name, download_filename, download_desc, download_format, download_status, " . implode(", ", $cols) . ") values (?, ?, ?, ?, ?, 'pending'" . str_repeat(", ?", count($cols)) . ")";
+		$params = array_merge(array($datasetid, $dl['name'], $filename, $dl['desc'], $format), array_values($counts));
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'issss' . str_repeat('i', count($cols)), ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		$downloadid = (int)mysqli_insert_id($GLOBALS['linki']);
+		mysqli_stmt_close($stmt);
+		if ($downloadid < 1) {
+			Error("Unable to create the download. Download not added");
+			return;
+		}
+
+		/* put the file in place */
+		$dest = GetPublicDownloadPath($downloadid, $filename);
+		$dir = GetPublicDownloadDir($downloadid);
+		$placed = false;
+		$problem = "";
+		if (($dest == "") || ($dir == "")) {
+			$problem = "the download directory [downloaddir] is not set";
+		}
+		elseif (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+			$problem = "unable to create the directory <code>" . htmlspecialchars($dir) . "</code>";
+		}
+		elseif ($dl['source'] == "upload") {
+			$placed = move_uploaded_file($srcpath, $dest);
+			if (!$placed) $problem = "unable to save the uploaded file";
+		}
+		else {
+			/* a large file can take a long time to copy */
+			set_time_limit(0);
+			ignore_user_abort(true);
+			$placed = (@link($srcpath, $dest) || @copy($srcpath, $dest));
+			if (!$placed) $problem = "unable to copy <code>" . htmlspecialchars($srcpath) . "</code>";
+		}
+
+		if (!$placed) {
+			RemoveDownloadFiles($downloadid, $filename);
+			$sqlstring = "delete from public_downloads where publicdownload_id = ?";
+			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'i', $downloadid);
+			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$downloadid]);
+			mysqli_stmt_close($stmt);
+			Error("Download not added: $problem");
+			return;
+		}
+		@chmod($dest, 0664);
+
+		clearstatcache(true, $dest);
+		$compressed = (int)filesize($dest);
+		$uncompressed = ArchiveUncompressedSize($dest, $format);
+		$sqlstring = "update public_downloads set compressed_size = ?, uncompressed_size = ?, download_status = 'complete' where publicdownload_id = ?";
+		$params = [$compressed, $uncompressed, $downloadid];
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'iii', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		mysqli_stmt_close($stmt);
+
+		Notice("Download <b>" . htmlspecialchars($dl['name']) . "</b> added (" . HumanReadableFilesize($compressed) . ")", "Added");
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- UpdateDownload --------------------- */
+	/* -------------------------------------------- */
+	/* changes a download's details and moves it to $newdatasetid. The file itself can't be changed
+	   (its path depends only on the download id, so moving doesn't touch it). Returns the dataset the
+	   download is in afterwards, or 0 if the download doesn't exist */
+	function UpdateDownload($downloadid, $newdatasetid, $dl) {
+		$row = GetDownload($downloadid);
+		if ($row === null) {
+			Error("Download not found");
+			return 0;
+		}
+		$downloadid = (int)$row['publicdownload_id'];
+		$olddatasetid = (int)$row['publicdataset_id'];
+		$newdatasetid = (int)$newdatasetid;
+
+		if (GetDataset($newdatasetid) === null) {
+			Error("The dataset to move the download to was not found. Download not updated");
+			return $olddatasetid;
+		}
+		$err = DownloadNameError($dl['name']);
+		if ($err == "") $counts = ParseCounts($dl['counts'], $err);
+		if ($err != "") {
+			Error("$err. Download not updated");
+			return $olddatasetid;
+		}
+		$formats = DownloadFormats();
+		$format = isset($formats[$dl['format']]) ? $dl['format'] : $row['download_format'];
+
+		$sets = array();
+		foreach (array_keys($counts) as $col) $sets[] = "$col = ?";
+		$sqlstring = "update public_downloads set publicdataset_id = ?, download_name = ?, download_desc = ?, download_format = ?, " . implode(", ", $sets) . " where publicdownload_id = ?";
+		$params = array_merge(array($newdatasetid, $dl['name'], $dl['desc'], $format), array_values($counts), array($downloadid));
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'isss' . str_repeat('i', count($counts)) . 'i', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		mysqli_stmt_close($stmt);
+
+		$moved = ($newdatasetid != $olddatasetid) ? " and moved to this dataset" : "";
+		Notice("Download <b>" . htmlspecialchars($dl['name']) . "</b> updated$moved", "Updated");
+		return $newdatasetid;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DeleteDownload --------------------- */
+	/* -------------------------------------------- */
+	/* deletes a download and its file. Returns the dataset it was in, or 0 if it doesn't exist */
+	function DeleteDownload($downloadid) {
+		$row = GetDownload($downloadid);
+		if ($row === null) {
+			Error("Download not found");
+			return 0;
+		}
+		$downloadid = (int)$row['publicdownload_id'];
+		$datasetid = (int)$row['publicdataset_id'];
+
+		/* keep the row if the file can't be deleted, so the file isn't orphaned */
+		if (!RemoveDownloadFiles($downloadid, $row['download_filename'])) {
+			Error("Download not deleted");
+			return $datasetid;
+		}
+
+		$sqlstring = "delete from public_downloads where publicdownload_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $downloadid);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$downloadid]);
+		mysqli_stmt_close($stmt);
+
+		Notice("Download <b>" . htmlspecialchars($row['download_name'] ?? '') . "</b> and its file deleted", "Deleted");
+		return $datasetid;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DisplayDataset --------------------- */
+	/* -------------------------------------------- */
+	/* one dataset and its downloads (every status) */
+	function DisplayDataset($datasetid) {
+		$ds = GetDataset($datasetid);
+		if ($ds === null) {
+			Error("Dataset not found");
+			DisplayDatasetList();
+			return;
+		}
+		$datasetid = (int)$ds['publicdataset_id'];
+
+		ShowFlashMessage(); /* show any message from a mutating action that redirected here (PRG) */
+
+		$sqlstring = "select * from public_downloads where publicdataset_id = ? order by download_name";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
+		mysqli_stmt_close($stmt);
+		$formats = DownloadFormats();
+		?>
+		<div class="ui container">
+			<a href="admindownloads.php"><i class="arrow left icon"></i> All datasets</a>
+			<h2 class="ui header">
+				<i class="database icon"></i>
+				<div class="content">
+					<?=htmlspecialchars($ds['dataset_name'] ?? '')?>
+					<div class="sub header">Owner <?=htmlspecialchars($ds['dataset_owner'] ?? '')?></div>
+				</div>
+			</h2>
+			<? if (trim($ds['dataset_desc'] ?? '') != '') { ?>
+			<p><?=nl2br(htmlspecialchars($ds['dataset_desc']))?></p>
+			<? } ?>
+
+			<a href="admindownloads.php?action=adddownloadform&datasetid=<?=$datasetid?>" class="ui primary button"><i class="plus icon"></i> Add download from file</a>
+			<a href="admindownloads.php?action=editdatasetform&datasetid=<?=$datasetid?>" class="ui basic button"><i class="edit icon"></i> Edit dataset</a>
+			<br><br>
+
+			<table class="ui celled table">
+				<thead>
+					<tr>
+						<th>Download</th>
+						<th>File</th>
+						<th>Size</th>
+						<th>Contents</th>
+						<th>Status</th>
+						<th>Created</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?
+				$numrows = 0;
+				while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+					$numrows++;
+					$id = (int)$row['publicdownload_id'];
+					$name = $row['download_name'] ?? '';
+					$status = (string)($row['download_status'] ?? '');
+					$compressed = (int)($row['compressed_size'] ?? 0);
+					$uncompressed = (int)($row['uncompressed_size'] ?? 0);
+					$createdate = (string)($row['download_createdate'] ?? '');
+					$counts = array();
+					foreach (DownloadCountFields() as $col => $label) {
+						if (($row[$col] ?? null) !== null) $counts[] = number_format((int)$row[$col]) . " " . strtolower($label);
+					}
+					$fileexists = ($status != "complete") || is_file(GetPublicDownloadPath($id, $row['download_filename'] ?? ''));
+					$statuscolor = array('complete' => 'green', 'error' => 'red', 'running' => 'blue', 'pending' => 'grey');
+					?>
+					<tr>
+						<td>
+							<b><?=htmlspecialchars($name)?></b>
+							<? if (trim($row['download_desc'] ?? '') != '') { ?><br><span class="ui small grey text"><?=nl2br(htmlspecialchars($row['download_desc']))?></span><? } ?>
+						</td>
+						<td>
+							<tt><?=htmlspecialchars($row['download_filename'] ?? '')?></tt><br>
+							<span class="ui small grey text"><?=htmlspecialchars($formats[$row['download_format'] ?? ''] ?? ($row['download_format'] ?? ''))?></span>
+							<? if (!$fileexists) { ?><br><span class="ui small red text"><i class="exclamation triangle icon"></i> File is missing</span><? } ?>
+						</td>
+						<td style="white-space: nowrap">
+							<? if ($compressed > 0) { ?>
+								<?=HumanReadableFilesize($compressed)?>
+								<? if (($uncompressed > 0) && ($uncompressed != $compressed)) { ?><br><span class="ui small grey text"><?=HumanReadableFilesize($uncompressed)?> unzipped</span><? } ?>
+							<? } ?>
+						</td>
+						<td><?=implode("<br>", $counts)?></td>
+						<td><span class="ui small <?=$statuscolor[$status] ?? 'grey'?> label"><?=htmlspecialchars(ucfirst($status))?></span></td>
+						<td style="white-space: nowrap"><?=($createdate != '') ? date('M j, Y', strtotime($createdate)) : ''?></td>
+						<td style="white-space: nowrap">
+							<? if (($status == "complete") && $fileexists) { ?>
+							<a href="publicdownload.php?id=<?=$id?>" class="ui small basic button" title="Download"><i class="download icon"></i></a>
+							<? } ?>
+							<a href="admindownloads.php?action=editdownloadform&downloadid=<?=$id?>" class="ui small basic button"><i class="edit icon"></i> Edit</a>
+							<?
+							$confirm = "Delete the download [$name] and its file? This can't be undone";
+							if (in_array($status, array('pending', 'running'), true))
+								$confirm .= ". It is still being created; only delete it if its export has failed or stalled";
+							PostActionButton("admindownloads.php", array("action" => "deletedownload", "downloadid" => $id), '<i class="trash icon"></i> Delete', "ui small basic red button", $confirm);
+							?>
+						</td>
+					</tr>
+					<?
+				}
+				if ($numrows == 0) {
+					?><tr><td colspan="7" class="center aligned"><span class="ui grey text">No downloads in this dataset yet. Add one from a file here, or export data to this dataset from the Search or Packages page</span></td></tr><?
+				}
+				?>
+				</tbody>
+			</table>
+			<br>
+		</div>
+		<?
+		DisplayGrants($datasetid);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DisplayDownloadForm ---------------- */
+	/* -------------------------------------------- */
+	/* add (from an uploaded or server file) or edit a download's details. Editing can move the
+	   download to another dataset, but can't change the file */
+	function DisplayDownloadForm($type, $datasetid, $downloadid) {
+		if ($type == "edit") {
+			$row = GetDownload($downloadid);
+			if ($row === null) {
+				Error("Download not found");
+				DisplayDatasetList();
+				return;
+			}
+			$datasetid = (int)$row['publicdataset_id'];
+		}
+		else {
+			$row = array();
+		}
+		$ds = GetDataset($datasetid);
+		if ($ds === null) {
+			Error("Dataset not found");
+			DisplayDatasetList();
+			return;
+		}
+		$datasetid = (int)$ds['publicdataset_id'];
+		$downloaddir = rtrim(trim($GLOBALS['cfg']['downloaddir'] ?? ''), "/");
+
+		/* every dataset, for moving the download */
+		$datasets = array();
+		if ($type == "edit") {
+			$result = MySQLiQuery("select publicdataset_id, dataset_name from public_datasets order by dataset_name", __FILE__, __LINE__);
+			while ($result && !is_array($result) && ($r = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+				$datasets[(int)$r['publicdataset_id']] = $r['dataset_name'];
+			}
+		}
+		?>
+		<div class="ui text container">
+			<a href="admindownloads.php?action=viewdataset&datasetid=<?=$datasetid?>"><i class="arrow left icon"></i> <?=htmlspecialchars($ds['dataset_name'] ?? '')?></a>
+			<h2 class="ui header"><?=($type == "edit") ? "Edit download" : "Add download from file"?></h2>
+
+			<form method="post" action="admindownloads.php" class="ui form" <? if ($type == "add") { ?>enctype="multipart/form-data"<? } ?>>
+				<?=CSRFTokenField()?>
+				<input type="hidden" name="action" value="<?=($type == "edit") ? "updatedownload" : "adddownload"?>">
+				<input type="hidden" name="downloadid" value="<?=(int)$downloadid?>">
+
+				<? if ($type == "add") { ?>
+				<input type="hidden" name="datasetid" value="<?=$datasetid?>">
+				<h4 class="ui dividing header">File</h4>
+				<div class="inline fields">
+					<div class="field">
+						<div class="ui radio checkbox">
+							<input type="radio" name="source" value="upload" id="source_upload" checked onChange="ShowSource()">
+							<label for="source_upload">Upload from this computer</label>
+						</div>
+					</div>
+					<div class="field">
+						<div class="ui radio checkbox">
+							<input type="radio" name="source" value="server" id="source_server" onChange="ShowSource()">
+							<label for="source_server">File on the server</label>
+						</div>
+					</div>
+				</div>
+				<div class="field" id="field_upload">
+					<input type="file" name="uploadfile">
+					<span class="ui small grey text">Largest upload: <?=htmlspecialchars(MaxUploadSizeString())?>. For larger files, copy the file to the server and use <i>File on the server</i></span>
+				</div>
+				<div class="field" id="field_server" style="display: none">
+					<div class="ui labeled input">
+						<div class="ui label"><?=htmlspecialchars($downloaddir)?>/</div>
+						<input type="text" name="serverpath" placeholder="path/to/file.sqrl">
+					</div>
+					<span class="ui small grey text">A file inside the download directory. It is linked or copied into the download, and the original is left in place</span>
+				</div>
+				<script>
+					function ShowSource() {
+						var server = document.getElementById('source_server').checked;
+						document.getElementById('field_upload').style.display = server ? 'none' : '';
+						document.getElementById('field_server').style.display = server ? '' : 'none';
+					}
+				</script>
+				<? } else { ?>
+				<h4 class="ui dividing header">File</h4>
+				<p>
+					<tt><?=htmlspecialchars($row['download_filename'] ?? '')?></tt>
+					<? if ((int)($row['compressed_size'] ?? 0) > 0) { ?>(<?=HumanReadableFilesize((int)$row['compressed_size'])?>)<? } ?>
+					<br><span class="ui small grey text">The file can't be changed. To use a different file, add a new download</span>
+				</p>
+				<div class="field">
+					<label>Dataset</label>
+					<select name="datasetid" class="ui dropdown">
+						<? foreach ($datasets as $id => $name) { ?>
+						<option value="<?=$id?>" <? if ($id == $datasetid) { echo "selected"; } ?>><?=htmlspecialchars($name)?></option>
+						<? } ?>
+					</select>
+				</div>
+				<? } ?>
+
+				<h4 class="ui dividing header">Details</h4>
+				<div class="required field">
+					<label>Name</label>
+					<input type="text" name="downloadname" maxlength="255" required value="<?=htmlspecialchars($row['download_name'] ?? '')?>">
+				</div>
+				<div class="field">
+					<label>Description</label>
+					<textarea name="downloaddesc" rows="4"><?=htmlspecialchars($row['download_desc'] ?? '')?></textarea>
+				</div>
+				<div class="field">
+					<label>Format</label>
+					<select name="downloadformat" class="ui dropdown">
+						<? if ($type == "add") { ?><option value="">Detect from the file extension</option><? } ?>
+						<? foreach (DownloadFormats() as $value => $label) { ?>
+						<option value="<?=$value?>" <? if (($row['download_format'] ?? '') == $value) { echo "selected"; } ?>><?=htmlspecialchars($label)?></option>
+						<? } ?>
+					</select>
+				</div>
+
+				<h4 class="ui dividing header">Contents <span class="ui small grey text">optional, shown to users</span></h4>
+				<div class="four fields">
+				<?
+				$i = 0;
+				foreach (DownloadCountFields() as $col => $label) {
+					if (($i > 0) && ($i % 4 == 0)) { ?></div><div class="four fields"><? }
+					$i++;
+					$v = $row[$col] ?? null;
+					?>
+					<div class="field">
+						<label><?=$label?></label>
+						<input type="number" min="0" step="1" name="<?=$col?>" value="<?=($v === null) ? '' : (int)$v?>">
+					</div>
+					<?
+				}
+				?>
+				</div>
+
+				<button type="submit" class="ui primary button"><?=($type == "edit") ? "Update" : "Add download"?></button>
+				<a href="admindownloads.php?action=viewdataset&datasetid=<?=$datasetid?>" class="ui button">Cancel</a>
+			</form>
+		</div>
+		<?
+	}
+
+
+	/* ==================================== access grants ==================================== */
+
+	/* -------------------------------------------- */
+	/* ------- ParseExpireDate -------------------- */
+	/* -------------------------------------------- */
+	/* an expiry date from a date input (YYYY-MM-DD) as the end of that day ("YYYY-MM-DD 23:59:59"),
+	   or null when left blank (no expiry). Sets $err for anything else */
+	function ParseExpireDate($value, &$err) {
+		$err = "";
+		$value = trim((string)$value);
+		if ($value === "")
+			return null;
+		$d = DateTime::createFromFormat('!Y-m-d', $value);
+		if (($d === false) || ($d->format('Y-m-d') !== $value)) {
+			$err = "The expiry date [" . htmlspecialchars($value) . "] is not a valid date";
+			return null;
+		}
+		return $value . " 23:59:59";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- GetGrant --------------------------- */
+	/* -------------------------------------------- */
+	/* the publicdataset_user row, or null if it doesn't exist */
+	function GetGrant($grantid) {
+		$grantid = (int)$grantid;
+		if ($grantid < 1) return null;
+
+		$sqlstring = "select * from publicdataset_user where publicdatasetuser_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $grantid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$grantid]);
+		mysqli_stmt_close($stmt);
+		$row = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		return $row ?: null;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- AddGrant --------------------------- */
+	/* -------------------------------------------- */
+	/* gives a user access to a dataset. The first grant makes the dataset restricted */
+	function AddGrant($datasetid, $userid, $expiredate) {
+		$datasetid = (int)$datasetid;
+		$userid = (int)$userid;
+		if (GetDataset($datasetid) === null) {
+			Error("Dataset not found. Access not granted");
+			return;
+		}
+
+		$sqlstring = "select username from users where user_id = ? and (user_deleted is null or user_deleted = 0)";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $userid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$userid]);
+		$user = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		mysqli_stmt_close($stmt);
+		if (!$user) {
+			Error("User not found. Access not granted");
+			return;
+		}
+		$username = htmlspecialchars($user['username'] ?? '');
+
+		$expire = ParseExpireDate($expiredate, $err);
+		if ($err != "") {
+			Error("$err. Access not granted");
+			return;
+		}
+
+		$sqlstring = "select publicdatasetuser_id from publicdataset_user where publicdataset_id = ? and user_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ii', $datasetid, $userid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid, $userid]);
+		$exists = ($result && (mysqli_num_rows($result) > 0));
+		mysqli_stmt_close($stmt);
+		if ($exists) {
+			Error("$username is already listed for this dataset. Change their access in the list instead");
+			return;
+		}
+
+		$sqlstring = "insert into publicdataset_user (publicdataset_id, user_id, allow_access, access_createdate, access_expiredate) values (?, ?, 1, now(), ?)";
+		$params = [$datasetid, $userid, $expire];
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'iis', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		mysqli_stmt_close($stmt);
+
+		Notice("$username can now download from this dataset" . (($expire === null) ? "" : " until " . htmlspecialchars(substr($expire, 0, 10))), "Access granted");
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- UpdateGrant ------------------------ */
+	/* -------------------------------------------- */
+	/* turns a user's access on or off and sets its expiry. A user whose access is off still counts as
+	   listed, so the dataset stays restricted. Returns the grant's dataset, or 0 if it doesn't exist */
+	function UpdateGrant($grantid, $allow, $expiredate) {
+		$grant = GetGrant($grantid);
+		if ($grant === null) {
+			Error("Access entry not found");
+			return 0;
+		}
+		$grantid = (int)$grant['publicdatasetuser_id'];
+		$datasetid = (int)$grant['publicdataset_id'];
+
+		$expire = ParseExpireDate($expiredate, $err);
+		if ($err != "") {
+			Error("$err. Access not changed");
+			return $datasetid;
+		}
+		$allow = ($allow == 1) ? 1 : 0;
+
+		$sqlstring = "update publicdataset_user set allow_access = ?, access_expiredate = ? where publicdatasetuser_id = ?";
+		$params = [$allow, $expire, $grantid];
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'isi', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		mysqli_stmt_close($stmt);
+
+		Notice("Access for " . htmlspecialchars(GetUsernameFromID((int)$grant['user_id']) ?: "user #" . (int)$grant['user_id']) . " updated", "Updated");
+		return $datasetid;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DeleteGrant ------------------------ */
+	/* -------------------------------------------- */
+	/* removes a user from a dataset's access list. Removing the last one makes the dataset open to all
+	   logged-in users again. Returns the grant's dataset, or 0 if it doesn't exist */
+	function DeleteGrant($grantid) {
+		$grant = GetGrant($grantid);
+		if ($grant === null) {
+			Error("Access entry not found");
+			return 0;
+		}
+		$grantid = (int)$grant['publicdatasetuser_id'];
+		$datasetid = (int)$grant['publicdataset_id'];
+
+		$sqlstring = "delete from publicdataset_user where publicdatasetuser_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $grantid);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$grantid]);
+		mysqli_stmt_close($stmt);
+
+		$sqlstring = "select count(*) 'count' from publicdataset_user where publicdataset_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
+		$row = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		mysqli_stmt_close($stmt);
+		$remaining = (int)($row['count'] ?? 0);
+
+		$msg = "Access entry for " . htmlspecialchars(GetUsernameFromID((int)$grant['user_id']) ?: "user #" . (int)$grant['user_id']) . " removed";
+		if ($remaining == 0)
+			$msg .= ". No users are listed now, so <b>every logged-in user</b> can download from this dataset";
+		Notice($msg, "Removed");
+		return $datasetid;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DisplayGrants ---------------------- */
+	/* -------------------------------------------- */
+	/* the access section of a dataset's page */
+	function DisplayGrants($datasetid) {
+		$datasetid = (int)$datasetid;
+
+		/* left join: a grant whose user no longer exists is still shown (and still restricts the dataset) */
+		$sqlstring = "select g.*, u.username, u.user_fullname, u.user_deleted from publicdataset_user g left join users u on u.user_id = g.user_id where g.publicdataset_id = ? order by u.username";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
+		mysqli_stmt_close($stmt);
+		$grants = array();
+		$listed = array();
+		while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+			$grants[] = $row;
+			$listed[(int)$row['user_id']] = true;
+		}
+
+		/* users who can be added: existing, not deleted, not already listed */
+		$users = array();
+		$result = MySQLiQuery("select user_id, username, user_fullname from users where (user_deleted is null or user_deleted = 0) order by username", __FILE__, __LINE__);
+		while ($result && !is_array($result) && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+			if (!isset($listed[(int)$row['user_id']]))
+				$users[] = $row;
+		}
+		$now = time();
+		?>
+		<div class="ui container">
+			<h3 class="ui dividing header">
+				Access
+				<div class="sub header">
+					<? if (count($grants) == 0) { ?>
+						No users are listed, so <b>every logged-in user</b> can download from this dataset. Add a user to restrict it
+					<? } else { ?>
+						Only the users below whose access is <b>allowed</b> and not expired can download from this dataset (admins always can). Remove every user to open it to all logged-in users
+					<? } ?>
+				</div>
+			</h3>
+
+			<form method="post" action="admindownloads.php" class="ui form">
+				<?=CSRFTokenField()?>
+				<input type="hidden" name="action" value="addgrant">
+				<input type="hidden" name="datasetid" value="<?=$datasetid?>">
+				<div class="inline fields">
+					<div class="field">
+						<select name="userid" class="ui search dropdown" required>
+							<option value="">Add a user...</option>
+							<? foreach ($users as $u) { ?>
+							<option value="<?=(int)$u['user_id']?>"><?=htmlspecialchars($u['username'] ?? '')?><? if (trim($u['user_fullname'] ?? '') != '') { echo " - " . htmlspecialchars($u['user_fullname']); } ?></option>
+							<? } ?>
+						</select>
+					</div>
+					<div class="field">
+						<label>Expires</label>
+						<input type="date" name="expiredate" title="Leave blank for no expiry">
+					</div>
+					<button type="submit" class="ui small primary button"><i class="user plus icon"></i> Grant access</button>
+				</div>
+			</form>
+
+			<? if (count($grants) > 0) { ?>
+			<table class="ui very compact celled table">
+				<thead>
+					<tr>
+						<th>User</th>
+						<th>Granted</th>
+						<th>Access</th>
+						<th>Expires <span class="ui small grey text">(blank = never)</span></th>
+						<th></th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?
+				foreach ($grants as $g) {
+					$grantid = (int)$g['publicdatasetuser_id'];
+					$expire = (string)($g['access_expiredate'] ?? '');
+					$expired = ($expire != '') && (strtotime($expire) < $now);
+					$allowed = ((int)$g['allow_access'] == 1);
+					$created = (string)($g['access_createdate'] ?? '');
+					$formid = "grantform$grantid";
+					?>
+					<tr>
+						<td>
+							<? if (($g['username'] ?? null) === null) { ?>
+								<span class="ui grey text">Deleted user #<?=(int)$g['user_id']?></span>
+							<? } else { ?>
+								<?=htmlspecialchars($g['username'])?>
+								<? if (trim($g['user_fullname'] ?? '') != '') { ?><br><span class="ui small grey text"><?=htmlspecialchars($g['user_fullname'])?></span><? } ?>
+								<? if ((int)($g['user_deleted'] ?? 0) == 1) { ?><br><span class="ui small red text">Account deleted</span><? } ?>
+							<? } ?>
+						</td>
+						<td style="white-space: nowrap"><?=($created != '') ? date('M j, Y', strtotime($created)) : ''?></td>
+						<td>
+							<div class="ui checkbox">
+								<input type="checkbox" name="allow" value="1" form="<?=$formid?>" id="allow<?=$grantid?>" <? if ($allowed) { echo "checked"; } ?>>
+								<label for="allow<?=$grantid?>">Allowed</label>
+							</div>
+							<? if (!$allowed) { ?><span class="ui small red basic label">Blocked</span><? } elseif ($expired) { ?><span class="ui small red basic label">Expired</span><? } ?>
+						</td>
+						<td>
+							<div class="ui mini input">
+								<input type="date" name="expiredate" form="<?=$formid?>" value="<?=($expire != '') ? htmlspecialchars(substr($expire, 0, 10)) : ''?>">
+							</div>
+						</td>
+						<td>
+							<form method="post" action="admindownloads.php" id="<?=$formid?>" style="display: inline">
+								<?=CSRFTokenField()?>
+								<input type="hidden" name="action" value="updategrant">
+								<input type="hidden" name="grantid" value="<?=$grantid?>">
+								<button type="submit" class="ui small basic button"><i class="save icon"></i> Save</button>
+							</form>
+						</td>
+						<td>
+							<? PostActionButton("admindownloads.php", array("action" => "deletegrant", "grantid" => $grantid), '<i class="user times icon"></i> Remove', "ui small basic red button", "Remove this user from the dataset's access list?"); ?>
+						</td>
+					</tr>
+					<?
+				}
+				?>
+				</tbody>
+			</table>
+			<? } ?>
+		</div>
+		<script>
+			$(document).ready(function() { $('.ui.search.dropdown').dropdown({ fullTextSearch: true }); });
+		</script>
+		<?
+	}
+
+?>
+
+<? include("footer.php") ?>
