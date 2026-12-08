@@ -572,7 +572,7 @@
 	   can't be listed. -pnone stops 7-Zip from waiting for a password on an encrypted archive */
 	function SevenZipList($path) {
 		$bin = SevenZipBinary();
-		if ($bin == "") return null;
+		if (($bin == "") || !function_exists('exec')) return null;
 		$lines = array();
 		$rc = 1;
 		exec(escapeshellarg($bin) . " l -slt -ba -pnone -- " . escapeshellarg($path) . " 2>/dev/null", $lines, $rc);
@@ -601,7 +601,8 @@
 	/* ------- SevenZipReadEntry ------------------ */
 	/* -------------------------------------------- */
 	/* the contents of one file at the top level of a 7z archive, or null (and $err set) if it can't be
-	   read or is larger than $maxbytes */
+	   read or is larger than $maxbytes. The file is extracted into a private temp directory with exec()
+	   (popen() and proc_open() can be disabled on some servers), read, and the directory removed */
 	function SevenZipReadEntry($path, $entry, $maxbytes, &$err) {
 		$err = "";
 		$bin = SevenZipBinary();
@@ -609,26 +610,39 @@
 			$err = "7-Zip (7za) is not installed on the server, so .sqrl (7z) packages can't be read";
 			return null;
 		}
-		$ph = popen(escapeshellarg($bin) . " x -so -bd -pnone -r- -- " . escapeshellarg($path) . " " . escapeshellarg($entry) . " 2>/dev/null", 'r');
-		if ($ph === false) {
-			$err = "Unable to run 7-Zip";
+		if (!function_exists('exec')) {
+			$err = "PHP's exec() function is disabled on this server, so .sqrl (7z) packages can't be read";
 			return null;
 		}
-		$data = "";
-		while (!feof($ph)) {
-			$chunk = fread($ph, 1048576);
-			if (($chunk === false) || ($chunk === "")) break;
-			$data .= $chunk;
-			if (strlen($data) > $maxbytes) {
-				pclose($ph);
-				$err = "$entry is too large to read";
-				return null;
+		$tmpdir = rtrim(sys_get_temp_dir(), "/") . "/nidb-readsquirrel-" . bin2hex(random_bytes(8));
+		if (!@mkdir($tmpdir, 0700)) {
+			$err = "Unable to create a temp directory to read the package";
+			return null;
+		}
+
+		$out = array();
+		$rc = 1;
+		exec(escapeshellarg($bin) . " e -bd -y -pnone -r- " . escapeshellarg("-o$tmpdir") . " -- " . escapeshellarg($path) . " " . escapeshellarg($entry) . " 2>&1", $out, $rc);
+		$file = "$tmpdir/" . basename($entry);
+		$data = null;
+		if (($rc != 0) || !is_file($file)) {
+			$err = "7-Zip was unable to extract $entry";
+		}
+		elseif ((int)filesize($file) > $maxbytes) {
+			$err = "$entry is too large to read";
+		}
+		else {
+			$data = file_get_contents($file);
+			if ($data === false) {
+				$data = null;
+				$err = "Unable to read the extracted $entry";
 			}
 		}
-		if (pclose($ph) != 0) {
-			$err = "7-Zip was unable to extract $entry";
-			return null;
-		}
+
+		/* clean up whatever 7-Zip left behind */
+		foreach ((array)@scandir($tmpdir) as $f)
+			if (($f != ".") && ($f != "..")) @unlink("$tmpdir/$f");
+		@rmdir($tmpdir);
 		return $data;
 	}
 
@@ -667,7 +681,7 @@
 	/* -------------------------------------------- */
 	/* $v if it's a JSON array, otherwise an empty array */
 	function SquirrelArray($v) {
-		return (is_array($v) && (($v === array()) || array_keys($v) === range(0, count($v) - 1))) ? $v : array();
+		return is_array($v) ? $v : array();
 	}
 
 
@@ -750,6 +764,10 @@
 				$err = "7-Zip (7za) is not installed on the server, so .sqrl (7z) packages can't be read";
 				return null;
 			}
+			if (!function_exists('exec')) {
+				$err = "PHP's exec() function is disabled on this server, so .sqrl (7z) packages can't be read";
+				return null;
+			}
 			$entries = SevenZipList($path);
 			if ($entries === null) {
 				$err = "The file can't be opened as a 7z archive";
@@ -789,6 +807,21 @@
 	   server") and sends its counts and sizes as JSON, then stops. Read-only, so a GET without a CSRF
 	   token is fine; only admins reach it */
 	function ReadSquirrelRespond($serverpath) {
+		/* a fatal error (out of memory, a disabled function, ...) would otherwise be a bare HTTP 500;
+		   send its message as JSON so the form can show why the package couldn't be read */
+		register_shutdown_function(function() {
+			$e = error_get_last();
+			if (($e === null) || !in_array($e['type'], array(E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR), true))
+				return;
+			while (ob_get_level() > 0) { ob_end_clean(); }
+			if (!headers_sent()) {
+				http_response_code(200);
+				header("Content-Type: application/json; charset=UTF-8");
+				header("Cache-Control: no-store");
+			}
+			echo json_encode(array('success' => false, 'message' => "The server hit an error reading the package: " . $e['message']));
+		});
+
 		$response = array('success' => false, 'message' => '');
 		$path = ResolveServerPath($serverpath, $err);
 		if ($path == "") {
