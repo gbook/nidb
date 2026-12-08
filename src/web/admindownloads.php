@@ -91,6 +91,9 @@
 			case "viewdataset":
 				DisplayDataset($datasetid);
 				break;
+			case "readsquirrel":
+				ReadSquirrelRespond($dl['serverpath']);
+				break;
 			case "adddownloadform":
 				DisplayDownloadForm("add", $datasetid, 0);
 				break;
@@ -440,7 +443,8 @@
 	/* -------------------------------------------- */
 	/* ------- DownloadCountFields ---------------- */
 	/* -------------------------------------------- */
-	/* the hand-entered count columns of public_downloads => label. Never filled in automatically */
+	/* the count columns of public_downloads => label. Entered on the add/edit form; when adding a
+	   squirrel package the form fills them in from its squirrel.json (the admin can still change them) */
 	function DownloadCountFields() {
 		return array(
 			'num_subjects' => 'Subjects',
@@ -535,13 +539,109 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- ArchiveContainer ------------------- */
+	/* -------------------------------------------- */
+	/* "zip" or "7z" from a file's first bytes, or "" for anything else. A .sqrl is normally 7z, but
+	   squirrel can also write zip */
+	function ArchiveContainer($path) {
+		$fh = @fopen($path, 'rb');
+		if ($fh === false) return "";
+		$magic = (string)fread($fh, 6);
+		fclose($fh);
+		if (substr($magic, 0, 4) === "PK\x03\x04") return "zip";
+		if ($magic === "7z\xBC\xAF\x27\x1C") return "7z";
+		return "";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SevenZipBinary --------------------- */
+	/* -------------------------------------------- */
+	/* full path of the 7-Zip command line program, or "" if it isn't installed */
+	function SevenZipBinary() {
+		foreach (array('/usr/bin/7za', '/usr/bin/7z', '/usr/local/bin/7za', '/usr/local/bin/7z') as $bin)
+			if (is_executable($bin)) return $bin;
+		return "";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SevenZipList ----------------------- */
+	/* -------------------------------------------- */
+	/* the files in a 7z archive as path => uncompressed size (directories left out), or null if it
+	   can't be listed. -pnone stops 7-Zip from waiting for a password on an encrypted archive */
+	function SevenZipList($path) {
+		$bin = SevenZipBinary();
+		if ($bin == "") return null;
+		$lines = array();
+		$rc = 1;
+		exec(escapeshellarg($bin) . " l -slt -ba -pnone -- " . escapeshellarg($path) . " 2>/dev/null", $lines, $rc);
+		if ($rc != 0) return null;
+
+		$entries = array();
+		$cur = null;
+		$size = 0;
+		$isdir = false;
+		$lines[] = "";
+		foreach ($lines as $line) {
+			if (strpos($line, "Path = ") === 0) { $cur = substr($line, 7); $size = 0; $isdir = false; }
+			elseif (strpos($line, "Size = ") === 0) $size = (int)substr($line, 7);
+			elseif (strpos($line, "Attributes = ") === 0) $isdir = (substr($line, 13, 1) === "D");
+			elseif (strpos($line, "Folder = +") === 0) $isdir = true;
+			elseif ((trim($line) === "") && ($cur !== null)) {
+				if (!$isdir) $entries[$cur] = $size;
+				$cur = null;
+			}
+		}
+		return $entries;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SevenZipReadEntry ------------------ */
+	/* -------------------------------------------- */
+	/* the contents of one file at the top level of a 7z archive, or null (and $err set) if it can't be
+	   read or is larger than $maxbytes */
+	function SevenZipReadEntry($path, $entry, $maxbytes, &$err) {
+		$err = "";
+		$bin = SevenZipBinary();
+		if ($bin == "") {
+			$err = "7-Zip (7za) is not installed on the server, so .sqrl (7z) packages can't be read";
+			return null;
+		}
+		$ph = popen(escapeshellarg($bin) . " x -so -bd -pnone -r- -- " . escapeshellarg($path) . " " . escapeshellarg($entry) . " 2>/dev/null", 'r');
+		if ($ph === false) {
+			$err = "Unable to run 7-Zip";
+			return null;
+		}
+		$data = "";
+		while (!feof($ph)) {
+			$chunk = fread($ph, 1048576);
+			if (($chunk === false) || ($chunk === "")) break;
+			$data .= $chunk;
+			if (strlen($data) > $maxbytes) {
+				pclose($ph);
+				$err = "$entry is too large to read";
+				return null;
+			}
+		}
+		if (pclose($ph) != 0) {
+			$err = "7-Zip was unable to extract $entry";
+			return null;
+		}
+		return $data;
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- ArchiveUncompressedSize ------------ */
 	/* -------------------------------------------- */
-	/* total unzipped size of a zip or squirrel file, or its own size for any other format, or if it
-	   can't be read */
-	function ArchiveUncompressedSize($path, $format) {
+	/* total unpacked size of a zip or 7z file (including a .sqrl in either), or the file's own size
+	   for anything else, or if it can't be read */
+	function ArchiveUncompressedSize($path) {
 		$size = (int)@filesize($path);
-		if (in_array($format, array('zip', 'squirrel'), true) && class_exists('ZipArchive')) {
+		$container = ArchiveContainer($path);
+		if (($container == "zip") && class_exists('ZipArchive')) {
 			$zip = new ZipArchive();
 			if ($zip->open($path) === true) {
 				$total = 0;
@@ -553,7 +653,172 @@
 				return $total;
 			}
 		}
+		elseif ($container == "7z") {
+			$entries = SevenZipList($path);
+			if ($entries !== null)
+				return (int)array_sum($entries);
+		}
 		return $size;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SquirrelArray ---------------------- */
+	/* -------------------------------------------- */
+	/* $v if it's a JSON array, otherwise an empty array */
+	function SquirrelArray($v) {
+		return (is_array($v) && (($v === array()) || array_keys($v) === range(0, count($v) - 1))) ? $v : array();
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SquirrelCounts --------------------- */
+	/* -------------------------------------------- */
+	/* the DownloadCountFields() values from a decoded squirrel.json, counted the same way as
+	   SqrlReader.Summarize() in scripts/sqrlreader.js. Analyses are the per-study analyses only (group
+	   analyses are not counted) */
+	function SquirrelCounts($json) {
+		$data = (isset($json['data']) && is_array($json['data'])) ? $json['data'] : array();
+		$subjects = SquirrelArray($data['subjects'] ?? null);
+		if (count($subjects) == 0)
+			$subjects = SquirrelArray($json['subjects'] ?? null);
+
+		$counts = array_fill_keys(array_keys(DownloadCountFields()), 0);
+		$counts['num_subjects'] = count($subjects);
+		$counts['num_pipelines'] = count(SquirrelArray($json['pipelines'] ?? null));
+		$counts['num_experiments'] = count(SquirrelArray($json['experiments'] ?? null));
+		foreach ($subjects as $subj) {
+			if (!is_array($subj)) continue;
+			$counts['num_observations'] += count(SquirrelArray($subj['observations'] ?? null));
+			$counts['num_interventions'] += count(SquirrelArray($subj['interventions'] ?? null));
+			foreach (SquirrelArray($subj['studies'] ?? null) as $study) {
+				if (!is_array($study)) continue;
+				$counts['num_studies']++;
+				$counts['num_series'] += count(SquirrelArray($study['series'] ?? null));
+				$counts['num_analysis'] += count(SquirrelArray($study['analyses'] ?? null));
+			}
+		}
+		return $counts;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ReadSquirrelPackage ---------------- */
+	/* -------------------------------------------- */
+	/* reads the squirrel.json of a squirrel package (7z or zip). Returns array('counts' =>
+	   SquirrelCounts(), 'uncompressed' => total unpacked size), or null with $err set (plain text) */
+	function ReadSquirrelPackage($path, &$err) {
+		$err = "";
+		$maxjson = 268435456; /* largest squirrel.json read, the same limit as scripts/sqrlreader.js */
+		$container = ArchiveContainer($path);
+
+		if ($container == "zip") {
+			if (!class_exists('ZipArchive')) {
+				$err = "PHP's zip extension is not installed, so zip packages can't be read";
+				return null;
+			}
+			$zip = new ZipArchive();
+			if ($zip->open($path) !== true) {
+				$err = "The file can't be opened as a zip archive";
+				return null;
+			}
+			$uncompressed = 0;
+			for ($i = 0; $i < $zip->numFiles; $i++) {
+				$stat = $zip->statIndex($i);
+				$uncompressed += (int)($stat['size'] ?? 0);
+			}
+			$stat = $zip->statName('squirrel.json');
+			if ($stat === false) {
+				$zip->close();
+				$err = "This is not a squirrel package (there is no squirrel.json in it)";
+				return null;
+			}
+			if ((int)$stat['size'] > $maxjson) {
+				$zip->close();
+				$err = "squirrel.json is too large to read";
+				return null;
+			}
+			$text = $zip->getFromName('squirrel.json');
+			$zip->close();
+			if ($text === false) {
+				$err = "Unable to read squirrel.json from the package";
+				return null;
+			}
+		}
+		elseif ($container == "7z") {
+			if (SevenZipBinary() == "") {
+				$err = "7-Zip (7za) is not installed on the server, so .sqrl (7z) packages can't be read";
+				return null;
+			}
+			$entries = SevenZipList($path);
+			if ($entries === null) {
+				$err = "The file can't be opened as a 7z archive";
+				return null;
+			}
+			if (!isset($entries['squirrel.json'])) {
+				$err = "This is not a squirrel package (there is no squirrel.json in it)";
+				return null;
+			}
+			if ($entries['squirrel.json'] > $maxjson) {
+				$err = "squirrel.json is too large to read";
+				return null;
+			}
+			$uncompressed = (int)array_sum($entries);
+			$text = SevenZipReadEntry($path, 'squirrel.json', $maxjson, $err);
+			if ($text === null) return null;
+		}
+		else {
+			$err = "This is not a squirrel package (it is not a 7z or zip archive)";
+			return null;
+		}
+
+		$json = json_decode($text, true);
+		unset($text);
+		if (!is_array($json)) {
+			$err = "squirrel.json in the package is not valid JSON";
+			return null;
+		}
+		return array('counts' => SquirrelCounts($json), 'uncompressed' => $uncompressed);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ReadSquirrelRespond ---------------- */
+	/* -------------------------------------------- */
+	/* action=readsquirrel: reads a squirrel package in [downloaddir] (the add form's "File on the
+	   server") and sends its counts and sizes as JSON, then stops. Read-only, so a GET without a CSRF
+	   token is fine; only admins reach it */
+	function ReadSquirrelRespond($serverpath) {
+		$response = array('success' => false, 'message' => '');
+		$path = ResolveServerPath($serverpath, $err);
+		if ($path == "") {
+			$response['message'] = html_entity_decode(strip_tags($err), ENT_QUOTES, 'UTF-8');
+		}
+		else {
+			/* a large package can take a while to list */
+			set_time_limit(0);
+			session_write_close();
+			$pkg = ReadSquirrelPackage($path, $err);
+			if ($pkg === null) {
+				$response['message'] = $err;
+			}
+			else {
+				clearstatcache(true, $path);
+				$response = array(
+					'success' => true,
+					'message' => '',
+					'counts' => $pkg['counts'],
+					'compressed' => (int)filesize($path),
+					'uncompressed' => (int)$pkg['uncompressed'],
+				);
+			}
+		}
+
+		while (ob_get_level() > 0) { ob_end_clean(); }
+		header("Content-Type: application/json; charset=UTF-8");
+		header("Cache-Control: no-store");
+		echo json_encode($response);
+		exit(0);
 	}
 
 
@@ -782,7 +1047,7 @@
 
 		clearstatcache(true, $dest);
 		$compressed = (int)filesize($dest);
-		$uncompressed = ArchiveUncompressedSize($dest, $format);
+		$uncompressed = ArchiveUncompressedSize($dest);
 		$sqlstring = "update public_downloads set compressed_size = ?, uncompressed_size = ?, download_status = 'complete' where publicdownload_id = ?";
 		$params = [$compressed, $uncompressed, $downloadid];
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
@@ -1047,28 +1312,30 @@
 					</div>
 				</div>
 				<div class="field" id="field_upload">
-					<input type="file" name="uploadfile">
+					<input type="file" name="uploadfile" id="uploadfile">
 					<span class="ui small grey text">Largest upload: <?=htmlspecialchars(MaxUploadSizeString())?>. For larger files, copy the file to the server and use <i>File on the server</i></span>
 				</div>
 				<div class="field" id="field_server" style="display: none">
 					<div class="ui labeled input">
 						<div class="ui label"><?=htmlspecialchars($downloaddir)?>/</div>
-						<input type="text" name="serverpath" placeholder="path/to/file.sqrl">
+						<input type="text" name="serverpath" id="serverpath" placeholder="path/to/file.sqrl">
 					</div>
 					<span class="ui small grey text">A file inside the download directory. It is linked or copied into the download, and the original is left in place</span>
 				</div>
+				<div class="ui small grey text" id="filesizes" style="display: none"></div>
 				<script>
 					function ShowSource() {
 						var server = document.getElementById('source_server').checked;
 						document.getElementById('field_upload').style.display = server ? 'none' : '';
 						document.getElementById('field_server').style.display = server ? '' : 'none';
+						ReadContents();
 					}
 				</script>
 				<? } else { ?>
 				<h4 class="ui dividing header">File</h4>
 				<p>
 					<tt><?=htmlspecialchars($row['download_filename'] ?? '')?></tt>
-					<? if ((int)($row['compressed_size'] ?? 0) > 0) { ?>(<?=HumanReadableFilesize((int)$row['compressed_size'])?>)<? } ?>
+					<? if ((int)($row['compressed_size'] ?? 0) > 0) { ?>(<?=HumanReadableFilesize((int)$row['compressed_size'])?><? if ((int)($row['uncompressed_size'] ?? 0) > 0) { ?>, <?=HumanReadableFilesize((int)$row['uncompressed_size'])?> unpacked<? } ?>)<? } ?>
 					<br><span class="ui small grey text">The file can't be changed. To use a different file, add a new download</span>
 				</p>
 				<div class="field">
@@ -1092,7 +1359,7 @@
 				</div>
 				<div class="field">
 					<label>Format</label>
-					<select name="downloadformat" class="ui dropdown">
+					<select name="downloadformat" id="downloadformat" class="ui dropdown">
 						<? if ($type == "add") { ?><option value="">Detect from the file extension</option><? } ?>
 						<? foreach (DownloadFormats() as $value => $label) { ?>
 						<option value="<?=$value?>" <? if (($row['download_format'] ?? '') == $value) { echo "selected"; } ?>><?=htmlspecialchars($label)?></option>
@@ -1101,6 +1368,9 @@
 				</div>
 
 				<h4 class="ui dividing header">Contents <span class="ui small grey text">optional, shown to users</span></h4>
+				<? if ($type == "add") { ?>
+				<p id="contents-status" class="ui small grey text">For a squirrel package, these are filled in from the package's squirrel.json when the file is chosen</p>
+				<? } ?>
 				<div class="four fields">
 				<?
 				$i = 0;
@@ -1111,7 +1381,7 @@
 					?>
 					<div class="field">
 						<label><?=$label?></label>
-						<input type="number" min="0" step="1" name="<?=$col?>" value="<?=($v === null) ? '' : (int)$v?>">
+						<input type="number" min="0" step="1" name="<?=$col?>" id="count_<?=$col?>" value="<?=($v === null) ? '' : (int)$v?>">
 					</div>
 					<?
 				}
@@ -1122,6 +1392,95 @@
 				<a href="admindownloads.php?action=viewdataset&datasetid=<?=$datasetid?>" class="ui button">Cancel</a>
 			</form>
 		</div>
+		<? if ($type == "add") { ?>
+		<script src="scripts/sqrlreader.js?v=<?=(int)@filemtime(__DIR__ . "/scripts/sqrlreader.js")?>"></script>
+		<script>
+			/* fill in the Contents counts and show the file sizes when the chosen file is a squirrel
+			   package: an upload is read in the browser (scripts/sqrlreader.js), a file on the server by
+			   action=readsquirrel. The stored sizes are always measured on the server when the download is
+			   added; the ones shown here are a preview */
+			var countCols = <?=json_encode(array_keys(DownloadCountFields()))?>;
+			var readSeq = 0;
+
+			function HumanSize(bytes) {
+				var units = ["B", "KB", "MB", "GB", "TB", "PB"], i = 0;
+				bytes = Number(bytes) || 0;
+				while ((bytes >= 1024) && (i < units.length - 1)) { bytes /= 1024; i++; }
+				return ((i == 0) ? bytes : bytes.toFixed(1)) + " " + units[i];
+			}
+
+			function ContentsStatus(text, isError) {
+				var el = document.getElementById("contents-status");
+				el.textContent = text;
+				el.className = "ui small " + (isError ? "red" : "grey") + " text";
+			}
+
+			function ShowSizes(compressed, uncompressed) {
+				var el = document.getElementById("filesizes");
+				if (compressed === null) { el.style.display = "none"; el.textContent = ""; return; }
+				el.textContent = HumanSize(compressed) + " compressed, " + HumanSize(uncompressed) + " unpacked";
+				el.style.display = "";
+			}
+
+			function FillCounts(counts) {
+				countCols.forEach(function(col) {
+					if (counts[col] !== undefined) document.getElementById("count_" + col).value = counts[col];
+				});
+			}
+
+			/* true when the chosen format (or, for "Detect", the file name) says squirrel */
+			function IsSquirrel(filename) {
+				var fmt = document.getElementById("downloadformat").value;
+				return (fmt == "squirrel") || ((fmt == "") && /\.sqrl$/i.test(filename || ""));
+			}
+
+			function ReadContents() {
+				var seq = ++readSeq;
+				var server = document.getElementById("source_server").checked;
+				ShowSizes(null);
+
+				if (!server) {
+					var file = document.getElementById("uploadfile").files[0];
+					if (!file || !IsSquirrel(file.name)) { ContentsStatus("For a squirrel package, these are filled in from the package's squirrel.json when the file is chosen", false); return; }
+					ContentsStatus("Reading " + file.name + "...", false);
+					SqrlReader.ReadPackage(file).then(function(pkg) {
+						if (seq != readSeq) return;
+						var s = SqrlReader.Summarize(pkg.json);
+						FillCounts({ num_subjects: s.subjects, num_studies: s.studies, num_series: s.series, num_observations: s.observations, num_interventions: s.interventions, num_analysis: s.analyses, num_pipelines: s.pipelines, num_experiments: s.experiments });
+						var unpacked = 0;
+						pkg.entries.forEach(function(e) { if (!e.isDir) unpacked += Number(e.size) || 0; });
+						ShowSizes(file.size, unpacked);
+						ContentsStatus("Filled in from " + file.name, false);
+					}).catch(function(e) {
+						if (seq != readSeq) return;
+						ContentsStatus("Unable to read the package: " + ((e && e.message) ? e.message : String(e)), true);
+					});
+					return;
+				}
+
+				var path = document.getElementById("serverpath").value.trim();
+				if ((path == "") || !IsSquirrel(path)) { ContentsStatus("For a squirrel package, these are filled in from the package's squirrel.json when the file is chosen", false); return; }
+				ContentsStatus("Reading " + path + "...", false);
+				fetch("admindownloads.php?action=readsquirrel&serverpath=" + encodeURIComponent(path), { credentials: "same-origin" })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (seq != readSeq) return;
+						if (!res.success) { ContentsStatus("Unable to read the package: " + res.message, true); return; }
+						FillCounts(res.counts);
+						ShowSizes(res.compressed, res.uncompressed);
+						ContentsStatus("Filled in from " + path, false);
+					})
+					.catch(function() {
+						if (seq != readSeq) return;
+						ContentsStatus("Unable to read the package (the server's response was not understood)", true);
+					});
+			}
+
+			document.getElementById("uploadfile").addEventListener("change", ReadContents);
+			document.getElementById("serverpath").addEventListener("change", ReadContents);
+			document.getElementById("downloadformat").addEventListener("change", ReadContents);
+		</script>
+		<? } ?>
 		<?
 	}
 
