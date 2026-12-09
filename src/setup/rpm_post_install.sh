@@ -408,6 +408,7 @@ DEPRECATED_WEB_FILES=(
     "calendar_users.php"
     "drugs.php"
     "f.php"
+	"import.php"
     "horizontalchart.php"
     "importcsvdata.php"
     "importexperiment.php"
