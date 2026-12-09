@@ -141,7 +141,7 @@
 					</div>
 				</div>
 				<div class="column">
-					<a class="ui primary button" href="import.php"><i class="cloud upload icon"></i> Import</a> &nbsp; 
+					<a class="ui primary button" href="data.php"><i class="cloud upload icon"></i> Import</a> &nbsp; 
 					<a class="ui primary button" href="search.php"><i class="search icon"></i> Search / Export</a>
 				</div>
 			</div>
