@@ -472,7 +472,7 @@
 					</tr>
 					<tr>
 						<td><b>Expected data</b></td>
-						<td style="overflow-wrap: anywhere"><?=nl2br(htmlspecialchars($row['expected_data'] ?? ""))?></td>
+						<td class="tt" style="overflow-wrap: anywhere"><?=nl2br(htmlspecialchars($row['expected_data'] ?? ""))?></td>
 					</tr>
 					<tr>
 						<td><b>Submission dates</b></td>

@@ -1181,29 +1181,45 @@
 
 		ShowFlashMessage(); /* show any message from a mutating action that redirected here (PRG) */
 
-		$sqlstring = "select * from public_downloads where publicdataset_id = ? order by download_name";
+		$sqlstring = "select * from public_downloads where publicdataset_id = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
 		mysqli_stmt_close($stmt);
+		$downloads = array();
+		while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)))
+			$downloads[] = $row;
+		/* natural, case-insensitive sort by name ("Session 2" before "Session 10"). Done in PHP because
+		   MariaDB's NATURAL_SORT_KEY() needs 10.7+ */
+		usort($downloads, function($a, $b) { return strnatcasecmp((string)($a['download_name'] ?? ''), (string)($b['download_name'] ?? '')); });
 		$formats = DownloadFormats();
 		?>
 		<div class="ui container">
 			<a href="admindownloads.php"><i class="arrow left icon"></i> All datasets</a>
-			<h2 class="ui header">
-				<i class="database icon"></i>
-				<div class="content">
-					<?=htmlspecialchars($ds['dataset_name'] ?? '')?>
-					<div class="sub header">Owner <?=htmlspecialchars($ds['dataset_owner'] ?? '')?></div>
+			<!-- dataset header: name and description on the left, Edit dataset and owner on the right -->
+			<div class="ui segment">
+				<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1em">
+					<h2 class="ui header" style="margin: 0">
+						<?=htmlspecialchars($ds['dataset_name'] ?? '')?>
+						<? if (trim($ds['dataset_desc'] ?? '') != '') { ?>
+						<div class="sub header"><?=nl2br(htmlspecialchars($ds['dataset_desc']))?></div>
+						<? } ?>
+					</h2>
+					<div style="flex-shrink: 0; text-align: right">
+						<a href="admindownloads.php?action=editdatasetform&datasetid=<?=$datasetid?>" class="ui basic button" style="margin: 0"><i class="edit icon"></i> Edit dataset</a>
+						<div class="ui small grey text" style="margin-top: 0.5em">Owner <?=htmlspecialchars($ds['dataset_owner'] ?? '')?></div>
+					</div>
 				</div>
-			</h2>
-			<? if (trim($ds['dataset_desc'] ?? '') != '') { ?>
-			<p><?=nl2br(htmlspecialchars($ds['dataset_desc']))?></p>
-			<? } ?>
+			</div>
 
-			<a href="admindownloads.php?action=adddownloadform&datasetid=<?=$datasetid?>" class="ui primary button"><i class="plus icon"></i> Add download from file</a>
-			<a href="admindownloads.php?action=editdatasetform&datasetid=<?=$datasetid?>" class="ui basic button"><i class="edit icon"></i> Edit dataset</a>
-			<br><br>
+			<!-- Downloads section header (matches the Access header below), with Add download on the right -->
+			<h3 class="ui dividing header" style="display: flex; justify-content: space-between; align-items: flex-end; gap: 1em">
+				<div class="content">
+					Downloads
+					<div class="sub header">Files in this dataset that users can download</div>
+				</div>
+				<a href="admindownloads.php?action=adddownloadform&datasetid=<?=$datasetid?>" class="ui small primary button" style="flex-shrink: 0; margin: 0 0 0.5em 0"><i class="plus icon"></i> Add download from file</a>
+			</h3>
 
 			<table class="ui celled table">
 				<thead>
@@ -1213,6 +1229,7 @@
 						<th>Size</th>
 						<th>Contents</th>
 						<th>Status</th>
+						<th>Downloaded</th>
 						<th>Created</th>
 						<th></th>
 					</tr>
@@ -1220,7 +1237,7 @@
 				<tbody>
 				<?
 				$numrows = 0;
-				while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+				foreach ($downloads as $row) {
 					$numrows++;
 					$id = (int)$row['publicdownload_id'];
 					$name = $row['download_name'] ?? '';
@@ -1237,7 +1254,7 @@
 					?>
 					<tr>
 						<td>
-							<b><?=htmlspecialchars($name)?></b>
+							<a href="admindownloads.php?action=editdownloadform&downloadid=<?=$id?>"><b><?=htmlspecialchars($name)?></b></a>
 							<? if (trim($row['download_desc'] ?? '') != '') { ?><br><span class="ui small grey text"><?=nl2br(htmlspecialchars($row['download_desc']))?></span><? } ?>
 						</td>
 						<td>
@@ -1251,26 +1268,46 @@
 								<? if (($uncompressed > 0) && ($uncompressed != $compressed)) { ?><br><span class="ui small grey text"><?=HumanReadableFilesize($uncompressed)?> unzipped</span><? } ?>
 							<? } ?>
 						</td>
-						<td><?=implode("<br>", $counts)?></td>
-						<td><span class="ui small <?=$statuscolor[$status] ?? 'grey'?> label"><?=htmlspecialchars(ucfirst($status))?></span></td>
-						<td style="white-space: nowrap"><?=($createdate != '') ? date('M j, Y', strtotime($createdate)) : ''?></td>
 						<td style="white-space: nowrap">
-							<? if (($status == "complete") && $fileexists) { ?>
-							<a href="publicdownload.php?id=<?=$id?>" class="ui small basic button" title="Download"><i class="download icon"></i></a>
+							<!-- subject count, with every object count in the info icon's popup -->
+							<? if (($row['num_subjects'] ?? null) !== null) { echo number_format((int)$row['num_subjects']) . " subjects"; } ?>
+							<? if (count($counts) > 0) { ?>
+							<i class="grey info circle icon downloadcounts" data-html="<?=htmlspecialchars(implode("<br>", array_map('htmlspecialchars', $counts)), ENT_QUOTES)?>" data-variation="small" data-position="left center"></i>
 							<? } ?>
-							<a href="admindownloads.php?action=editdownloadform&downloadid=<?=$id?>" class="ui small basic button"><i class="edit icon"></i> Edit</a>
+						</td>
+						<td><span class="ui small <?=$statuscolor[$status] ?? 'grey'?> label"><?=htmlspecialchars(ucfirst($status))?></span></td>
+						<td class="right aligned"><?=number_format((int)($row['num_times_downloaded'] ?? 0))?></td>
+						<td style="white-space: nowrap"><?=($createdate != '') ? date('M j, Y', strtotime($createdate)) : ''?></td>
+						<td class="collapsing">
 							<?
 							$confirm = "Delete the download [$name] and its file? This can't be undone";
 							if (in_array($status, array('pending', 'running'), true))
 								$confirm .= ". It is still being created; only delete it if its export has failed or stalled";
-							PostActionButton("admindownloads.php", array("action" => "deletedownload", "downloadid" => $id), '<i class="trash icon"></i> Delete', "ui small basic red button", $confirm);
 							?>
+							<!-- actions menu. Delete is a POST, so its menu item confirms and submits the hidden form below -->
+							<div class="ui small basic icon dropdown button downloadactions" aria-label="Actions">
+								<i class="cog icon"></i>
+								<i class="dropdown icon"></i>
+								<div class="left menu">
+									<? if (($status == "complete") && $fileexists) { ?>
+									<a class="item" href="publicdownload.php?id=<?=$id?>"><i class="download icon"></i> Download</a>
+									<? } ?>
+									<a class="item" href="admindownloads.php?action=editdownloadform&downloadid=<?=$id?>"><i class="edit icon"></i> Edit</a>
+									<div class="divider"></div>
+									<div class="item" style="color: #db2828" onclick="if (confirm(<?=htmlspecialchars(json_encode($confirm), ENT_QUOTES)?>)) document.getElementById('deletedownload<?=$id?>').submit();"><i class="trash icon"></i> Delete</div>
+								</div>
+							</div>
+							<form method="post" action="admindownloads.php" id="deletedownload<?=$id?>" style="display: none">
+								<?=CSRFTokenField()?>
+								<input type="hidden" name="action" value="deletedownload">
+								<input type="hidden" name="downloadid" value="<?=$id?>">
+							</form>
 						</td>
 					</tr>
 					<?
 				}
 				if ($numrows == 0) {
-					?><tr><td colspan="7" class="center aligned"><span class="ui grey text">No downloads in this dataset yet. Add one from a file here, or export data to this dataset from the Search or Packages page</span></td></tr><?
+					?><tr><td colspan="8" class="center aligned"><span class="ui grey text">No downloads in this dataset yet. Add one from a file here, or export data to this dataset from the Search or Packages page</span></td></tr><?
 				}
 				?>
 				</tbody>
@@ -1569,14 +1606,15 @@
 			return;
 		}
 
-		$sqlstring = "select username from users where user_id = ? and (user_deleted is null or user_deleted = 0)";
+		/* only active users (enabled and not deleted) can be given access */
+		$sqlstring = "select username from users where user_id = ? and user_enabled = 1 and (user_deleted is null or user_deleted = 0)";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'i', $userid);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$userid]);
 		$user = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
 		mysqli_stmt_close($stmt);
 		if (!$user) {
-			Error("User not found. Access not granted");
+			Error("User not found or not active. Access not granted");
 			return;
 		}
 		$username = htmlspecialchars($user['username'] ?? '');
@@ -1686,7 +1724,7 @@
 		$datasetid = (int)$datasetid;
 
 		/* left join: a grant whose user no longer exists is still shown (and still restricts the dataset) */
-		$sqlstring = "select g.*, u.username, u.user_fullname, u.user_deleted from publicdataset_user g left join users u on u.user_id = g.user_id where g.publicdataset_id = ? order by u.username";
+		$sqlstring = "select g.*, u.username, u.user_fullname, u.user_deleted, u.user_enabled from publicdataset_user g left join users u on u.user_id = g.user_id where g.publicdataset_id = ? order by u.username";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'i', $datasetid);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
@@ -1698,9 +1736,9 @@
 			$listed[(int)$row['user_id']] = true;
 		}
 
-		/* users who can be added: existing, not deleted, not already listed */
+		/* users who can be added: active (enabled and not deleted), not already listed */
 		$users = array();
-		$result = MySQLiQuery("select user_id, username, user_fullname from users where (user_deleted is null or user_deleted = 0) order by username", __FILE__, __LINE__);
+		$result = MySQLiQuery("select user_id, username, user_fullname from users where user_enabled = 1 and (user_deleted is null or user_deleted = 0) order by username", __FILE__, __LINE__);
 		while ($result && !is_array($result) && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
 			if (!isset($listed[(int)$row['user_id']]))
 				$users[] = $row;
@@ -1769,7 +1807,7 @@
 							<? } else { ?>
 								<?=htmlspecialchars($g['username'])?>
 								<? if (trim($g['user_fullname'] ?? '') != '') { ?><br><span class="ui small grey text"><?=htmlspecialchars($g['user_fullname'])?></span><? } ?>
-								<? if ((int)($g['user_deleted'] ?? 0) == 1) { ?><br><span class="ui small red text">Account deleted</span><? } ?>
+								<? if ((int)($g['user_deleted'] ?? 0) == 1) { ?><br><span class="ui small red text">Account deleted</span><? } elseif ((int)($g['user_enabled'] ?? 0) != 1) { ?><br><span class="ui small red text">Account disabled</span><? } ?>
 							<? } ?>
 						</td>
 						<td style="white-space: nowrap"><?=($created != '') ? date('M j, Y', strtotime($created)) : ''?></td>
@@ -1805,7 +1843,12 @@
 			<? } ?>
 		</div>
 		<script>
-			$(document).ready(function() { $('.ui.search.dropdown').dropdown({ fullTextSearch: true }); });
+			$(document).ready(function() {
+				$('.ui.search.dropdown').dropdown({ fullTextSearch: true });
+				/* the downloads' actions menus: 'hide' so choosing an item doesn't replace the cog with the item's text */
+				$('.ui.downloadactions.dropdown').dropdown({ action: 'hide' });
+				$('.downloadcounts').popup({ hoverable: false });
+			});
 		</script>
 		<?
 	}

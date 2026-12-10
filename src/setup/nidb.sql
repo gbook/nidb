@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost
--- Generation Time: Dec 07, 2026 at 06:51 PM
+-- Generation Time: Dec 10, 2026 at 08:23 PM
 -- Server version: 10.5.29-MariaDB
 -- PHP Version: 8.3.33
 
@@ -2856,6 +2856,7 @@ CREATE TABLE `public_downloads` (
   `download_status` enum('pending','running','complete','error') NOT NULL DEFAULT 'pending',
   `export_id` int(11) DEFAULT NULL COMMENT 'export that created this download; NULL for uploaded files',
   `download_createdate` datetime NOT NULL DEFAULT current_timestamp(),
+  `num_times_downloaded` int(11) DEFAULT 0 COMMENT 'number of times this download has been downloaded',
   `num_subjects` bigint(20) DEFAULT NULL,
   `num_studies` bigint(20) DEFAULT NULL,
   `num_series` bigint(20) DEFAULT NULL,

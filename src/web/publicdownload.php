@@ -68,5 +68,16 @@ switch ($row['download_format']) {
 	case "7zip": $contenttype = "application/x-7z-compressed"; break;
 	default: $contenttype = "application/octet-stream";
 }
+/* count the download. A resumed download sends more Range requests for the same file, so only count a
+   request that starts at the beginning of the file (no Range, or a Range from byte 0), and never a HEAD */
+$range = trim($_SERVER['HTTP_RANGE'] ?? '');
+if ((($_SERVER['REQUEST_METHOD'] ?? 'GET') != 'HEAD') && (($range == '') || preg_match('/^bytes=0*-/', $range))) {
+	$sqlstring = "update public_downloads set num_times_downloaded = coalesce(num_times_downloaded, 0) + 1 where publicdownload_id = ?";
+	$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+	mysqli_stmt_bind_param($stmt, 'i', $publicdownloadid);
+	MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$publicdownloadid]);
+	mysqli_stmt_close($stmt);
+}
+
 StreamFile($path, basename($path), $contenttype);
 ?>
