@@ -33,10 +33,10 @@
 	$action = GetVariable("action");
 	$projectid = (int)GetVariable("projectid");
 	$exportid = (int)GetVariable("exportid");
-	$ndaprojectnumber = (int)GetVariable("ndaprojectnumber");
-	$ndasubmissionid = (int)GetVariable("ndasubmissionid");
+	$ndaprojectnumber = GetVariable("ndaprojectnumber"); /* validated in UpdateNDASubmission() - blank is stored as NULL */
+	$ndasubmissionid = GetVariable("ndasubmissionid");
 	$csvfile = GetVariable("csvfile");
-	$nda_collectionid = (int)GetVariable("nda_collectionid");
+	$nda_collectionid = GetVariable("nda_collectionid"); /* validated in UpdateNDAProject() */
 	$expected_data = GetVariable("expected_data");
 	$submission_dates = GetVariable("submission_dates");
 	$modalities = GetVariable("modalities");
@@ -132,8 +132,8 @@
 			break;
 		case 'updatendaproject':
 			ob_start();
-			UpdateNDAProject($projectid, $nda_collectionid, $expected_data, $submission_dates);
-			Notice("NDA project information saved");
+			if (UpdateNDAProject($projectid, $nda_collectionid, $expected_data, $submission_dates))
+				Notice("NDA project information saved");
 			$_SESSION['flash'] = ob_get_clean();
 			RedirectTo("nda.php?projectid=$projectid");
 			break;
@@ -204,10 +204,16 @@
 		?>
 		<script type="text/javascript">
 			/* auto-save the NDA collection / submission id for a row, and keep the Submitted indicator in sync */
-			function ndaSaveInfo(indx, projectid, exportid, hascsv) {
+			function ndaSaveInfo(indx, projectid, exportid, hascsv, field) {
 				var proj = document.getElementById('ndaproj' + indx).value;
 				var sub = document.getElementById('ndasub' + indx).value;
-				var status = document.getElementById('ndastatus' + indx);
+				/* show the status under the input that was edited ('proj' or 'sub') */
+				var status = document.getElementById('nda' + field + 'status' + indx);
+				/* both ids are whole numbers (blank clears them) - the server rejects anything else */
+				if (!/^\s*\d*\s*$/.test(proj) || !/^\s*\d*\s*$/.test(sub)) {
+					if (status) status.innerHTML = '<i class="red exclamation icon"></i> Whole numbers only';
+					return;
+				}
 				if (status) status.innerHTML = '<i class="grey spinner loading icon"></i>';
 
 				var body = new URLSearchParams();
@@ -229,8 +235,8 @@
 						/* the Submitted indicator needs both a (non-zero) submission id and a CSV file */
 						var cell = document.getElementById('ndasubmitted' + indx);
 						if (cell) {
-							var hasSub = (sub.trim() !== '' && sub.trim() !== '0');
-							cell.innerHTML = (hasSub && hascsv) ? '<i class="green check circle icon" title="Submitted to NDA (has submission ID and CSV file)"></i>' : '';
+							var hasSub = /^\d+$/.test(sub.trim()) && (parseInt(sub.trim(), 10) > 0);
+							cell.innerHTML = (ok && hasSub && hascsv) ? '<i class="green check circle icon" title="Submitted to NDA (has submission ID and CSV file)"></i>' : '';
 						}
 					})
 					.catch(function() { if (status) status.innerHTML = '<i class="red exclamation icon"></i> Error'; });
@@ -270,8 +276,11 @@
 			$result2 = MySQLiBoundQuery($stmt2, __FILE__, __LINE__);
 			$row2 = mysqli_fetch_array($result2, MYSQLI_ASSOC);
 			mysqli_stmt_close($stmt2);
-			$ndaprojectnumber = $row2['ndaprojectnum'] ?? "";
-			$ndasubmissionid = $row2['ndasubmission_id'] ?? "";
+			/* NULL (or a legacy 0) means not entered - show it blank */
+			$ndaprojectnumber = (string)($row2['ndaprojectnum'] ?? "");
+			$ndasubmissionid = (string)($row2['ndasubmission_id'] ?? "");
+			if ($ndaprojectnumber === "0") $ndaprojectnumber = "";
+			if ($ndasubmissionid === "0") $ndasubmissionid = "";
 			$hascsv = isset($row2['csv_file']);
 			/* a submission is "complete" when it has both an NDA submission ID and a CSV file */
 			$issubmitted = (!empty($ndasubmissionid) && $hascsv);
@@ -292,14 +301,15 @@
 				<td class="collapsing"><?=htmlspecialchars($username ?? '')?></td>
 				<td>
 					<div class="ui fluid input">
-						<input form="<?=$b_name?>form" id="ndaproj<?=$indx?>" type="text" name="ndaprojectnumber" value="<?=htmlspecialchars($ndaprojectnumber)?>" <?=$canedit ? "" : "disabled"?> onchange="ndaSaveInfo(<?=$indx?>, <?=$projectid?>, <?=$exportid?>, <?=$hascsv ? 'true' : 'false'?>)">
+						<input form="<?=$b_name?>form" id="ndaproj<?=$indx?>" type="text" name="ndaprojectnumber" value="<?=htmlspecialchars($ndaprojectnumber)?>" <?=$canedit ? "" : "disabled"?> onchange="ndaSaveInfo(<?=$indx?>, <?=$projectid?>, <?=$exportid?>, <?=$hascsv ? 'true' : 'false'?>, 'proj')">
 					</div>
+					<span id="ndaprojstatus<?=$indx?>" class="ui text" style="font-size: 0.85em"></span>
 				</td>
 				<td>
 					<div class="ui fluid input">
-						<input form="<?=$b_name?>form" id="ndasub<?=$indx?>" type="text" name="ndasubmissionid" value="<?=htmlspecialchars($ndasubmissionid)?>" <?=$canedit ? "" : "disabled"?> onchange="ndaSaveInfo(<?=$indx?>, <?=$projectid?>, <?=$exportid?>, <?=$hascsv ? 'true' : 'false'?>)">
+						<input form="<?=$b_name?>form" id="ndasub<?=$indx?>" type="text" name="ndasubmissionid" value="<?=htmlspecialchars($ndasubmissionid)?>" <?=$canedit ? "" : "disabled"?> onchange="ndaSaveInfo(<?=$indx?>, <?=$projectid?>, <?=$exportid?>, <?=$hascsv ? 'true' : 'false'?>, 'sub')">
 					</div>
-					<span id="ndastatus<?=$indx?>" class="ui text" style="font-size: 0.85em"></span>
+					<span id="ndasubstatus<?=$indx?>" class="ui text" style="font-size: 0.85em"></span>
 				</td>
 				<td>
 					<? if ($canedit) { ?>
@@ -376,9 +386,9 @@
 		mysqli_stmt_bind_param($stmt, 'i', $exportid);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
 		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-			$modality = strtolower($row['modality']);
+			$modality = strtolower($row['modality'] ?? "");
 			$seriesid = (int)$row['series_id'];
-			$status = $row['status'];
+			$status = $row['status'] ?? "";
 
 			$uid = $studynum = $seriesnum = $seriesdesc = "";
 			$seriessize = 0;
@@ -458,7 +468,7 @@
 				<tbody>
 					<tr>
 						<td style="width: 200px"><b>NDA Collection ID</b></td>
-						<td style="overflow-wrap: anywhere"><?=htmlspecialchars($row['nda_collectionid'] ?? "")?></td>
+						<td style="overflow-wrap: anywhere"><?=(((int)($row['nda_collectionid'] ?? 0)) > 0) ? (int)$row['nda_collectionid'] : ""?></td>
 					</tr>
 					<tr>
 						<td><b>Expected data</b></td>
@@ -495,7 +505,8 @@
 		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
 		mysqli_stmt_close($stmt);
 
-		$nda_collectionid = $row['nda_collectionid'] ?? "";
+		$nda_collectionid = (string)($row['nda_collectionid'] ?? "");
+		if ($nda_collectionid === "0") $nda_collectionid = ""; /* column is NOT NULL, so 0 means not entered */
 		$expected_data = $row['expected_data'] ?? "";
 		$submission_dates = $row['submission_dates'] ?? "";
 		?>
@@ -507,7 +518,7 @@
 				<input type="hidden" name="projectid" value="<?=$projectid?>">
 				<div class="field">
 					<label>NDA Collection ID</label>
-					<input type="number" name="nda_collectionid" value="<?=htmlspecialchars($nda_collectionid)?>">
+					<input type="number" name="nda_collectionid" min="1" step="1" value="<?=htmlspecialchars($nda_collectionid)?>">
 				</div>
 				<div class="field">
 					<label>Expected data</label>
@@ -530,11 +541,25 @@
 	/* -------------------------------------------- */
 	function UpdateNDAProject($projectid, $nda_collectionid, $expected_data, $submission_dates) {
 		$projectid = (int)$projectid;
-		$nda_collectionid = (int)$nda_collectionid;
+		$expected_data = (string)($expected_data ?? "");
+		$submission_dates = (string)($submission_dates ?? "");
 
 		if ($projectid < 1) {
 			Error("No project specified");
-			return;
+			return false;
+		}
+
+		/* blank is stored as 0 (the column is NOT NULL); anything else must be a positive integer */
+		$nda_collectionid = trim((string)($nda_collectionid ?? ""));
+		if ($nda_collectionid === "") {
+			$nda_collectionid = 0;
+		}
+		elseif (!ctype_digit($nda_collectionid)) {
+			Error("NDA Collection ID must be a whole number");
+			return false;
+		}
+		else {
+			$nda_collectionid = (int)$nda_collectionid;
 		}
 
 		/* one row per project - update if it already exists, otherwise insert */
@@ -554,6 +579,7 @@
 		}
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__);
 		mysqli_stmt_close($stmt);
+		return true;
 	}
 
 
@@ -627,16 +653,38 @@
 	function UpdateNDASubmission($projectid, $exportid, $ndaprojectnumber, $ndasubmissionid, $csvfile) {
 		$projectid = (int)$projectid;
 		$exportid = (int)$exportid;
-		$ndaprojectnumber = (int)$ndaprojectnumber;
-		$ndasubmissionid = (int)$ndasubmissionid;
 
 		if ($projectid < 1) {
 			Error("Invalid or blank Project ID [$projectid]");
 			return false;
 		}
 
-		$hasupload = isset($_FILES['csvfile']) && ($_FILES['csvfile']['error'] === UPLOAD_ERR_OK);
-		$filecontent = $hasupload ? base64_encode(file_get_contents($_FILES['csvfile']['tmp_name'])) : "";
+		/* blank (or 0) is stored as NULL; anything else must be a positive integer */
+		$ndaprojectnumber = trim((string)($ndaprojectnumber ?? ""));
+		$ndasubmissionid = trim((string)($ndasubmissionid ?? ""));
+		if ((($ndaprojectnumber !== "") && !ctype_digit($ndaprojectnumber)) || (($ndasubmissionid !== "") && !ctype_digit($ndasubmissionid))) {
+			Error("NDA collection and NDA submission ID must be whole numbers");
+			return false;
+		}
+		$ndaprojectnumber = ((int)$ndaprojectnumber > 0) ? (int)$ndaprojectnumber : null;
+		$ndasubmissionid = ((int)$ndasubmissionid > 0) ? (int)$ndasubmissionid : null;
+
+		/* a file that was chosen but failed to upload is an error - don't report the save as successful */
+		$uploaderror = $_FILES['csvfile']['error'] ?? UPLOAD_ERR_NO_FILE;
+		if (($uploaderror !== UPLOAD_ERR_NO_FILE) && ($uploaderror !== UPLOAD_ERR_OK)) {
+			Error("The CSV file failed to upload (error code $uploaderror). Nothing was saved.");
+			return false;
+		}
+		$hasupload = ($uploaderror === UPLOAD_ERR_OK);
+		$filecontent = "";
+		if ($hasupload) {
+			$raw = file_get_contents($_FILES['csvfile']['tmp_name']);
+			if ($raw === false) {
+				Error("Could not read the uploaded CSV file. Nothing was saved.");
+				return false;
+			}
+			$filecontent = base64_encode($raw);
+		}
 
 		/* does a row already exist for this project/export? */
 		$stmt = mysqli_prepare($GLOBALS['linki'], "select * from project_nda_uploads where project_id = ? and export_id = ?");
@@ -729,13 +777,16 @@
 			return;
 		}
 
+		$seriesdescs = array();
+		$mapping = array();
+
 		/* get all studies, and all series, associated with this project */
 		$stmt = mysqli_prepare($GLOBALS['linki'], "select study_id, study_modality from projects a left join enrollment b on a.project_id = b.project_id left join studies c on b.enrollment_id = c.enrollment_id where a.project_id = ?");
 		mysqli_stmt_bind_param($stmt, 'i', $projectid);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
 		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
 			$studyid = (int)$row['study_id'];
-			$modality = strtolower($row['study_modality']);
+			$modality = strtolower($row['study_modality'] ?? "");
 
 			/* the modality determines the series table name, so it can't be bound - the scalar study id can */
 			if (IsNiDBModality($modality) && ($studyid > 0)) {
@@ -743,15 +794,12 @@
 				mysqli_stmt_bind_param($stmtA, 'i', $studyid);
 				$resultA = MySQLiBoundQuery($stmtA, __FILE__, __LINE__);
 				while ($rowA = mysqli_fetch_array($resultA, MYSQLI_ASSOC)) {
-					if ($rowA['series_desc'] != "") {
-						$seriesdesc = $rowA['series_desc'];
-					}
-					elseif ($rowA['series_protocol'] != "") {
-						$seriesdesc = $rowA['series_protocol'];
-					}
-					if ($seriesdesc != "") {
-						$seriesdescs[$modality][$seriesdesc]++;
-					}
+					/* use the description, else the protocol name - trimmed, as moduleExport.cpp looks them up */
+					$seriesdesc = trim($rowA['series_desc'] ?? "");
+					if ($seriesdesc == "")
+						$seriesdesc = trim($rowA['series_protocol'] ?? "");
+					if ($seriesdesc != "")
+						$seriesdescs[$modality][$seriesdesc] = ($seriesdescs[$modality][$seriesdesc] ?? 0) + 1;
 				}
 				mysqli_stmt_close($stmtA);
 			}
@@ -763,7 +811,7 @@
 		mysqli_stmt_bind_param($stmt, 'i', $projectid);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
 		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-			$mapping[$row['modality']][$row['protocolname']] = $row['experiment_id'];
+			$mapping[strtolower($row['modality'])][$row['protocolname']] = $row['experiment_id'];
 		}
 		mysqli_stmt_close($stmt);
 		?>
@@ -790,8 +838,10 @@
 		//PrintVariable($mapping);
 		$i=0;
 		foreach ($seriesdescs as $modality => $serieslist) {
-			array_multisort(array_keys($serieslist), SORT_NATURAL| SORT_FLAG_CASE, $serieslist);
+			/* uksort keeps the keys - array_multisort renumbered numeric-looking protocol names (PHP makes them int keys) */
+			uksort($serieslist, function($a, $b) { return strnatcasecmp((string)$a, (string)$b); });
 			foreach ($serieslist as $series => $count) {
+				$series = (string)$series;
 
 				$experiment_id = $mapping[$modality][$series] ?? "";
 				?>
@@ -819,7 +869,8 @@
 				</td>
 			</tr>
 		</table>
-
+		</form>
+		</div>
 		<?
 	}
 

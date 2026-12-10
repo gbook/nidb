@@ -2116,7 +2116,13 @@ bool moduleExport::WriteNDARSeries(QString file, QString imagefile, QString behf
             }
             QTextStream fs(&f);
 
-            QString ndaExperimentID = GetNDAMapping(projectid, seriesdesc, modality);
+            /* look up the NDA experiment id by series description, falling back to the protocol name
+               (nda.php lists the protocol name for series that have no description) */
+            QString ndaExperimentID;
+            if (seriesdesc != "")
+                ndaExperimentID = GetNDAMapping(projectid, seriesdesc, modality);
+            if ((ndaExperimentID == "") && (seriesprotocol != ""))
+                ndaExperimentID = GetNDAMapping(projectid, seriesprotocol, modality);
 
             /* create the modality specific line for the csv */
             if (modality == "MRI") {
@@ -2368,18 +2374,27 @@ void moduleExport::EndRemoteNiDBTransaction(int tid, QString remotenidbserver, Q
  * @brief Get the NDA experiment ID mapped to a protocol within a project
  * @param projectRowID projectRowID
  * @param protocol Protocol name
- * @param modality Modality (currently not used in the lookup)
- * @return The NDA experiment ID, or 0 if no mapping was found
+ * @param modality Modality, case-insensitive. "mr" and "mri" are treated as the same modality (nda.php stores "mr", the NDA export uses "MRI")
+ * @return The NDA experiment ID, or an empty string if no mapping was found
  */
 QString moduleExport::GetNDAMapping(int projectRowID, QString protocol, QString modality) {
 
     int experimentID(0);
 
+    /* match either spelling of MR; nda_mapping's collation is case-insensitive, but lowercase anyway to be explicit */
+    QString mod1 = modality.trimmed().toLower();
+    QString mod2 = mod1;
+    if ((mod1 == "mr") || (mod1 == "mri")) {
+        mod1 = "mr";
+        mod2 = "mri";
+    }
+
     QSqlQuery q;
-    q.prepare("select experiment_id from nda_mapping where protocolname = :protocol and modality = :modality and project_id = :projectid");
+    q.prepare("select experiment_id from nda_mapping where protocolname = :protocol and lower(modality) in (:mod1, :mod2) and project_id = :projectid");
     q.bindValue(":projectid", projectRowID);
-    q.bindValue(":protocol", protocol);
-    q.bindValue(":modality", modality);
+    q.bindValue(":protocol", protocol.trimmed());
+    q.bindValue(":mod1", mod1);
+    q.bindValue(":mod2", mod2);
     n->SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
     if (q.size() > 0) {
         q.first();
