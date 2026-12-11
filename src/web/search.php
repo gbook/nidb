@@ -1800,6 +1800,7 @@
 		<?
 		$projectids = array();
 		$projectnames = array();
+		$subjectids = array();
 
 		/* (the query only returns projects the user has View Data on, see BuildSQLString) */
 		
@@ -1818,7 +1819,7 @@
 		}
 		
 		/* if a project is selected, get a list of the display IDs (the primary project ID) to be used instead of the UID */
-		if (($s_projectids != "") && ($s_projectids != "all")) {
+		if (is_array($s_projectids) && !in_array("all", $s_projectids)) {
 			foreach ($subjectids as $subjid) {
 				foreach ($s_projectids as $projectid) {
 					if ($projectid != "") {
@@ -2396,7 +2397,7 @@
 		}
 		
 		/* if a project is selected, get a list of the display IDs (the primary project ID) to be used instead of the UID */
-		if (($s_projectids != "") && ($s_projectids != "all")) {
+		if (is_array($s_projectids) && !in_array("all", $s_projectids)) {
 			foreach ($subjectids as $subjid) {
 				foreach ($s_projectids as $projectid) {
 					if ($projectid != "") {
