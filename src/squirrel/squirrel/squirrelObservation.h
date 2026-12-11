@@ -23,6 +23,7 @@
 #ifndef SQUIRRELOBSERVATION_H
 #define SQUIRRELOBSERVATION_H
 #include <QtSql>
+#include "partialdate.h"
 #include <QString>
 #include <QDateTime>
 #include <QJsonObject>
@@ -54,11 +55,13 @@ public:
     qint64 subjectRowID = -1;
 
     /* JSON elements */
-    QDateTime DateEnd;          /*!< end date of the observationment */
-    QDateTime DateRecordCreate; /*!< date the record was created */
-    QDateTime DateRecordEntry;  /*!< date the record was entered */
-    QDateTime DateRecordModify; /*!< date the record was modified */
-    QDateTime DateStart;        /*!< start date of the observationment (required) */
+
+    /* dates and datetimes are QStrings in PartialDate's canonical form (see partialdate.h) */    QString   DateEnd;          /*!< end date of the observationment */
+    QString   DateRecordCreate; /*!< date the record was created */
+    QString   DateRecordEntry;  /*!< date the record was entered */
+    QString   DateRecordModify; /*!< date the record was modified */
+    QString   DateStart;        /*!< start date of the observationment (required) */
+    int SequenceNumber = 0;     /*!< order within the subject, assigned when stored; identifies the row (names and dates need not be unique) */
     QString Description;        /*!< extended observationment description */
     QString InstrumentName;     /*!< name of the instrument (test, assessment, etc) from which this observation came */
     QString ObservationName;    /*!< observation name (required) */

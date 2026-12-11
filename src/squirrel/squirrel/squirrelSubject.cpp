@@ -37,7 +37,7 @@ squirrelSubject::squirrelSubject(QString dbID)
 {
     databaseUUID = dbID;
 
-    DateOfBirth = QDate(0,0,0);
+    DateOfBirth = QString();
     Gender = "U";
     Sex = "U";
     SequenceNumber = -1;
@@ -60,7 +60,7 @@ squirrelSubject::squirrelSubject(QString dbID)
 void squirrelSubject::Populate(const QSqlQuery &q) {
     objectID         = q.value("SubjectRowID").toLongLong();
     AlternateIDs     = q.value("AltIDs").toString().split(",", Qt::SkipEmptyParts);
-    DateOfBirth      = q.value("DateOfBirth").toDate();
+    DateOfBirth      = PartialDate::Normalize(q.value("DateOfBirth").toString());
     EnrollmentGroup  = q.value("EnrollmentGroup").toString();
     EnrollmentStatus = q.value("EnrollmentStatus").toString();
     Ethnicity1       = q.value("Ethnicity1").toString();
@@ -117,8 +117,8 @@ bool squirrelSubject::Validate() {
 
     /* a date of birth holding a value that isn't a real date (an unset or unparseable
        date is null, which is allowed here and simply means 'no date of birth') */
-    if (!DateOfBirth.isNull() && !DateOfBirth.isValid())
-        m << "DateOfBirth is set, but is not a valid date";
+    if (!PartialDate::IsValidString(DateOfBirth))
+        m << QString("DateOfBirth [%1] is not a valid date").arg(DateOfBirth);
 
     /* SequenceNumber is deliberately not checked: it is -1 until the package is
        resequenced, which happens after the subject is stored.
@@ -319,7 +319,7 @@ QString squirrelSubject::PrintDetails() {
 
     str += utils::Print("\t\t----- SUBJECT -----");
     str += utils::Print(QString("\t\tAlternateIDs: %1").arg(AlternateIDs.join(",")));
-    str += utils::Print(QString("\t\tDateOfBirth: %1").arg(DateOfBirth.toString("yyyy-MM-dd")));
+    str += utils::Print(QString("\t\tDateOfBirth: %1").arg(DateOfBirth));
     str += utils::Print(QString("\t\tEnrollmentGroup: %1").arg(EnrollmentGroup));
     str += utils::Print(QString("\t\tEnrollmentStatus: %1").arg(EnrollmentStatus));
     str += utils::Print(QString("\t\tEthnicity1: %1").arg(Ethnicity1));
@@ -349,9 +349,9 @@ QString squirrelSubject::PrintTree(bool isLast) {
     QString str;
 
     if (isLast)
-        str += utils::Print(QString("   +--- ID %1  AltIDs %2  DOB %3  Sex %4").arg(ID).arg(AlternateIDs.join(",")).arg(DateOfBirth.toString("yyyy-MM-dd")).arg(Sex));
+        str += utils::Print(QString("   +--- ID %1  AltIDs %2  DOB %3  Sex %4").arg(ID).arg(AlternateIDs.join(",")).arg(DateOfBirth).arg(Sex));
     else
-        str += utils::Print(QString("   |--- ID %1  AltIDs %2  DOB %3  Sex %4").arg(ID).arg(AlternateIDs.join(",")).arg(DateOfBirth.toString("yyyy-MM-dd")).arg(Sex));
+        str += utils::Print(QString("   |--- ID %1  AltIDs %2  DOB %3  Sex %4").arg(ID).arg(AlternateIDs.join(",")).arg(DateOfBirth).arg(Sex));
 
     /* find all studies associated with this subject ... */
     QSqlQuery q(QSqlDatabase::database(databaseUUID));
@@ -396,7 +396,7 @@ QString squirrelSubject::CSVLine() {
 
     data.append(ID);
     data.append(AlternateIDs.join(","));
-    data.append(DateOfBirth.toString("yyyy-MM-dd"));
+    data.append(DateOfBirth);
     data.append(EnrollmentGroup);
     data.append(EnrollmentStatus);
     data.append(Ethnicity1);
@@ -430,14 +430,14 @@ QHash<QString, QString> squirrelSubject::GetData(DatasetType d) {
         case DatasetBasic:
             data["Subject.ID"] = ID;
             data["Subject.AlternateIDs"] = AlternateIDs.join(",");
-            data["Subject.DateOfBirth"] = DateOfBirth.toString("yyyy-MM-dd");
+            data["Subject.DateOfBirth"] = DateOfBirth;
             data["Subject.Gender"] = Gender;
             data["Subject.Sex"] = Sex;
             break;
         case DatasetFull:
             data["Subject.ID"] = ID;
             data["Subject.AlternateIDs"] = AlternateIDs.join(",");
-            data["Subject.DateOfBirth"] = DateOfBirth.toString("yyyy-MM-dd");
+            data["Subject.DateOfBirth"] = DateOfBirth;
             data["Subject.EnrollmentGroup"] = EnrollmentGroup;
             data["Subject.EnrollmentStatus"] = EnrollmentStatus;
             data["Subject.Ethnicity1"] = Ethnicity1;
@@ -526,7 +526,7 @@ QJsonObject squirrelSubject::ToJSON() {
     QJsonObject json;
 
     json["AlternateIDs"] = QJsonArray::fromStringList(AlternateIDs);
-    json["DateOfBirth"] = DateOfBirth.toString("yyyy-MM-dd");
+    json["DateOfBirth"] = DateOfBirth;
     json["EnrollmentGroup"] = EnrollmentGroup;
     json["EnrollmentStatus"] = EnrollmentStatus;
     json["Ethnicity1"] = Ethnicity1;

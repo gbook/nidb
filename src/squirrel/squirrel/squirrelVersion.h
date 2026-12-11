@@ -6,6 +6,6 @@
 
 #define UTIL_VERSION_MAJ "2026"
 #define UTIL_VERSION_MIN "11"
-#define UTIL_BUILD_NUM "538"
+#define UTIL_BUILD_NUM "543"
 
 #endif // SQUIRRELVERSION_H

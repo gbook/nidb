@@ -7,6 +7,8 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QJsonDocument>
+#include <QJsonParseError>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -93,7 +95,9 @@ DetailsPane::DetailsPane(QWidget *parent) : QWidget(parent) {
     texts->addLayout(titleRow);
     extractButton = new QPushButton(Icons::Extract(), "Extract to…");
     extractButton->setToolTip("Extract this object to a folder (Ctrl+E)");
+    editButton = new QPushButton(Icons::Edit(), "Edit…");
     hrow->addLayout(texts, 1);
+    hrow->addWidget(editButton, 0, Qt::AlignVCenter);
     hrow->addWidget(extractButton, 0, Qt::AlignVCenter);
     hv->addLayout(hrow);
     hv->addSpacing(6);
@@ -169,6 +173,11 @@ DetailsPane::DetailsPane(QWidget *parent) : QWidget(parent) {
         if (node >= 0)
             emit ExtractRequested(node);
     });
+    connect(editButton, &QPushButton::clicked, this, [this]() {
+        if (node >= 0)
+            emit EditRequested(node, CurrentTabId());
+    });
+    editButton->hide();
 }
 
 /* ------------------------------------------------------------ */
@@ -180,6 +189,26 @@ void DetailsPane::SetSnapshot(SnapshotPtr s) {
     lastSeriesTab = "overview";
     viewer->ShowMessage("Select a series to see its images.");
     ClearTabs();
+}
+
+void DetailsPane::ReplaceSnapshot(SnapshotPtr s) {
+    if (!snap || !s || s->nodes.size() != snap->nodes.size()) {
+        SetSnapshot(s);
+        return;
+    }
+    const QString tab = CurrentTabId();
+    snap = s;
+    if (node < 0)
+        return;
+    ShowNode(node);
+    for (int i = 0; i < tabs->count(); i++)
+        if (tabs->tabBar()->tabData(i).toString() == tab)
+            tabs->setCurrentIndex(i);
+}
+
+void DetailsPane::RefreshIcons() {
+    editButton->setIcon(Icons::Edit());
+    extractButton->setIcon(Icons::Extract());
 }
 
 void DetailsPane::ClearTabs() {
@@ -249,6 +278,25 @@ QWidget *DetailsPane::TextPage(const QString &text, const QString &emptyText) {
     return page;
 }
 
+/* Notes is usually JSON: show it indented when it parses, as text otherwise */
+QWidget *DetailsPane::NotesPage(const QString &text) {
+    if (text.trimmed().isEmpty())
+        return TextPage(text, "This package has no notes.");
+    QString shown = text;
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8(), &err);
+    if (err.error == QJsonParseError::NoError && !doc.isNull())
+        shown = QString::fromUtf8(doc.toJson(QJsonDocument::Indented));
+    auto *page = new QWidget;
+    auto *v = new QVBoxLayout(page);
+    v->setContentsMargins(20, 18, 20, 18);
+    auto *browser = new QTextBrowser;
+    browser->setFont(MonoFont());
+    browser->setPlainText(shown);
+    v->addWidget(browser, 1);
+    return page;
+}
+
 /* ------------------------------------------------------------ */
 void DetailsPane::ShowNode(int n) {
     if (!snap || n < 0 || n >= snap->nodes.size())
@@ -263,6 +311,14 @@ void DetailsPane::ShowNode(int n) {
     title->setText(pn.title);
     subtitle->setText(pn.subtitle);
     extractButton->setEnabled(pn.extract.possible);
+    editButton->setVisible(IsEditable(pn.kind));
+    editButton->setEnabled(snap->writable);
+    if (!snap->writable)
+        editButton->setToolTip("The package file is read-only, so it cannot be edited.");
+    else if (pn.kind == NodeKind::Package)
+        editButton->setToolTip("Edit the package name, description, license, README, changes and notes");
+    else
+        editButton->setToolTip("Edit this object's information (F2)");
 
     ClearTabs();
     tabs->blockSignals(true);
@@ -285,6 +341,7 @@ void DetailsPane::ShowNode(int n) {
         case NodeKind::Package:
             AddTab(TextPage(pn.readme, "This package has no README."), "README", "readme", true);
             AddTab(TextPage(pn.changes, "No changes recorded."), "Changes", "changes", true);
+            AddTab(NotesPage(pn.notes), "Notes", "notes", true);
             break;
         case NodeKind::Series: {
             AddTab(viewer, "Image", "image", false);

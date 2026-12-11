@@ -143,6 +143,13 @@ QIcon Extract() {
     });
 }
 
+QIcon Edit() {
+    return Draw(Ink(), [](QPainter &p) {
+        p.drawPolygon(QPolygonF({QPointF(4, 20), QPointF(5, 15), QPointF(16, 4), QPointF(20, 8), QPointF(9, 19)}));
+        p.drawLine(QPointF(13.5, 6.5), QPointF(17.5, 10.5));
+    });
+}
+
 QIcon Search() {
     return Draw(Theme::MutedText(), [](QPainter &p) {
         p.drawEllipse(QPointF(11, 11), 7, 7);

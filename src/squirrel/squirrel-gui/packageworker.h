@@ -20,6 +20,7 @@
 #include <atomic>
 #include <memory>
 
+#include "objectedit.h"
 #include "packagesnapshot.h"
 
 class squirrel;
@@ -53,6 +54,9 @@ public slots:
     void Extract(const ExtractRequest &req);
     void ListFiles(int node, const QString &virtualPath);
     void PrepareSeriesImages(int node, const QString &virtualPath);
+    void UpdatePackageInfo(const PackageInfo &info);
+    void LoadObjectForEdit(const ObjectEdit &request);   /* kind, rowID and node set */
+    void UpdateObject(const ObjectEdit &edit);           /* edit.changes set */
 
 signals:
     void Opened(SnapshotPtr snapshot);
@@ -62,6 +66,14 @@ signals:
     void ExtractFinished(bool ok, const QString &message);
     void FilesListed(int node, const QStringList &files, const QString &error);
     void SeriesImagesReady(int node, const SliceList &slices, const QString &error);
+    void PackageUpdated(SnapshotPtr snapshot);
+    void UpdateFailed(const QString &message);
+    void ObjectEditReady(const ObjectEdit &edit);
+    void ObjectEditFailed(const QString &message);
+    /* after UpdateObject: ok, or failed. snapshot is the package as it now is
+       (null if it could not be re-read after a failure). IDs and numbers may
+       have changed, so node indices may differ from the previous snapshot. */
+    void ObjectUpdated(bool ok, const QString &message, SnapshotPtr snapshot);
 
 private:
     QMutex sqrlMutex;                   /* guards the sqrl pointer for DrainLog() */

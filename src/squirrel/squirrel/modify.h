@@ -33,6 +33,7 @@ public:
     bool AddObject(QString packagePath, const modification &mod, QString &m);
     bool RemoveObject(QString packagePath, const modification &mod, QString &m);
     bool UpdateObject(QString packagePath, const modification &mod, QString &m);
+    bool UpdateObjectInPackage(squirrel *sqrl, const modification &mod, QString &done, QString &m); /* same, on an already-open package */
     bool SplitByModality(QString packagePath, const modification &mod, QString &m);
     bool RemovePHI(QString packagePath, const modification &mod, QString &m);
     bool RenumberSubjects(QString packagePath, const modification &mod, QString &m);

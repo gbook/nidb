@@ -24,6 +24,7 @@
 #define SQUIRRELSUBJECT_H
 
 #include <QtSql>
+#include "partialdate.h"
 #include <QString>
 #include <QDate>
 #include <QJsonObject>
@@ -67,7 +68,8 @@ public:
     QString msg;                /*!< reason(s) the object is invalid, set by Validate(). Blank if the object is valid */
 
     /* JSON elements */
-    QDate DateOfBirth;          /*!< Date of birth. Not required, but can be useful to calculate age during studies. Can also contain only year... or contain only year and month */
+
+    /* dates and datetimes are QStrings in PartialDate's canonical form (see partialdate.h) */    QString DateOfBirth;          /*!< Date of birth. Not required. May be year only (1990-00-00) or year and month (1990-05-00) */
     QString EnrollmentGroup;    /*!< Enrollment group (patient, control, etc) */
     QString EnrollmentStatus;   /*!< Enrollment status (completed, excluded, etc) */
     QString Ethnicity1;         /*!< Ethnicity: hispanic, non-hispanic */

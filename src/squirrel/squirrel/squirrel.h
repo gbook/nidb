@@ -24,6 +24,7 @@
 #define SQUIRREL_H
 
 #include <QString>
+#include "partialdate.h"
 #include <QByteArray>
 #include <QDate>
 #include <QDateTime>
@@ -95,7 +96,7 @@ public:
     void SetWriteLog(bool w) { writeLog = w; }
 
     /* package JSON elements */
-    QDateTime Datetime;         /*!< datetime the package was created */
+    QString   Datetime;         /*!< datetime the package was written (PartialDate canonical form) */
     QString Changes;            /*!< any changes since last package release */
     QString DataFormat;         /*!< orig, anon, anonfull, nift3d, nifti3dgz, nifti4d, nifti4dgz */
     QString Description;        /*!< detailed description of the package */
@@ -153,8 +154,8 @@ public:
     qint64 FindStudy(QString subjectID, int studyNum);
     qint64 FindStudyByUID(QString studyUID);
     qint64 FindSubject(QString id);
-    qint64 FindIntervention(QString subjectID, QString interventionName, QDateTime startDate);
-    qint64 FindObservation(QString subjectID, QString observationName, QDateTime startDate);
+    qint64 FindIntervention(QString subjectID, QString interventionName, QString startDate); /* startDate in any form PartialDate accepts */
+    qint64 FindObservation(QString subjectID, QString observationName, QString startDate);
 
     /* extract objects */
     bool ExtractObject(ObjectType object, qint64 objectRowID, QString outDir, QString &m /*, bool recursive=false*/);
@@ -280,6 +281,7 @@ private:
     int lastLoggedProgressPct = -1; /* last whole percent written to the log, to throttle progress lines */
     QString logfile;
     QString p7zipLibPath;
+    QStringList p7zipSearchedPaths; /*!< locations Get7zipLibPath() tried, for the error message */
     QString packagePath;
     QString systemTempDir;
     QString workingDir;

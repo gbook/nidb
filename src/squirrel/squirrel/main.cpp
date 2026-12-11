@@ -263,6 +263,7 @@ int main(int argc, char *argv[])
         p.addOption(QCommandLineOption(QStringList() << "startnum", "Starting number for renumbering (default: 1).", "num"));
         p.addOption(QCommandLineOption(QStringList() << "prefix", "Prefix string prepended to renumbered subject IDs (e.g. 'sub' produces sub0001, sub0002, ...).", "string"));
         p.addOption(QCommandLineOption(QStringList() << "random", "Randomly assign new subject IDs instead of sorting ascending."));
+        p.addOption(QCommandLineOption(QStringList() << "phidates", "(removephi) What to do with patient dates: 'year' keeps only the year and removes the time (default), 'remove' blanks them.", "year|remove", "year"));
 
         p.process(a);
 
@@ -297,6 +298,7 @@ int main(int argc, char *argv[])
         mod.renumberPrefix = prefix;
         mod.renumberRandomize = randomize;
         mod.recursive = recursive;
+        mod.phiDates = p.value("phidates").trimmed().toLower();
 
         QString m;
         modify modifier;

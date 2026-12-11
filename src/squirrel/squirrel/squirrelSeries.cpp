@@ -51,7 +51,7 @@ void squirrelSeries::Populate(const QSqlQuery &q) {
     BidsExtension              = q.value("BidsExtension").toString();
     BehavioralFileCount        = q.value("BehavioralFileCount").toLongLong();
     BehavioralSize             = q.value("BehavioralSize").toLongLong();
-    DateTime                   = q.value("Datetime").toDateTime();
+    DateTime                   = PartialDate::Normalize(q.value("Datetime").toString());
     Description                = q.value("Description").toString();
     files                      = q.value("Files").toString().split(",", Qt::SkipEmptyParts);
     FileCount                  = q.value("FileCount").toLongLong();
@@ -131,10 +131,9 @@ bool squirrelSeries::Validate() {
     if (BehavioralFileCount < 0)
         m << QString("BehavioralFileCount [%1] is invalid. Must be 0 or greater").arg(BehavioralFileCount);
 
-    /* a datetime holding a value that isn't a real date (a failed parse yields a null
-       QDateTime, which is allowed here and simply means 'no datetime') */
-    //if (!DateTime.isNull() && !DateTime.isValid())
-    //    m << "Datetime is set, but is not a valid datetime";
+    /* empty means 'no datetime', which is allowed */
+    if (!PartialDate::IsValidString(DateTime))
+        m << QString("Datetime [%1] is not a valid datetime").arg(DateTime);
 
     msg = m.join("; ");
     valid = m.isEmpty();
@@ -410,11 +409,11 @@ QString squirrelSeries::PrintSeries(PrintFormat p) {
     QString str;
 
     if (p == BasicList) {
-        QString s = QString("%1\t%2\t%3\t%4\t%5").arg(SeriesNumber).arg(Protocol).arg(Description).arg(DateTime.toString("yyyy-MM-dd HH:mm:ss")).arg(FileCount);
+        QString s = QString("%1\t%2\t%3\t%4\t%5").arg(SeriesNumber).arg(Protocol).arg(Description).arg(DateTime).arg(FileCount);
         str += utils::Print(s);
     }
     else if (p == FullList) {
-        QString s = QString("%1\t%2\t%3\t%4\t%5\t%6\t%7\t%8\t%9\t%10\t%11\t%12\t%13\t%14\t%15\t%16\t%17\t%18\t%19\t%20").arg(BidsEntity).arg(BidsSuffix).arg(BidsTask).arg(BidsRun).arg(BidsPhaseEncodingDirection).arg(BehavioralFileCount).arg(BehavioralSize).arg(DateTime.toString("yyyy-MM-dd HH:mm:ss")).arg(Description).arg(experimentRowID).arg(FileCount).arg(files.join(", ")).arg(Protocol).arg(Run).arg(SequenceNumber).arg(SeriesNumber).arg(objectID).arg(SeriesUID).arg(Size).arg(VirtualPath());
+        QString s = QString("%1\t%2\t%3\t%4\t%5\t%6\t%7\t%8\t%9\t%10\t%11\t%12\t%13\t%14\t%15\t%16\t%17\t%18\t%19\t%20").arg(BidsEntity).arg(BidsSuffix).arg(BidsTask).arg(BidsRun).arg(BidsPhaseEncodingDirection).arg(BehavioralFileCount).arg(BehavioralSize).arg(DateTime).arg(Description).arg(experimentRowID).arg(FileCount).arg(files.join(", ")).arg(Protocol).arg(Run).arg(SequenceNumber).arg(SeriesNumber).arg(objectID).arg(SeriesUID).arg(Size).arg(VirtualPath());
         str += utils::Print(s);
     }
     else {
@@ -427,7 +426,7 @@ QString squirrelSeries::PrintSeries(PrintFormat p) {
         str += utils::Print(QString("\t\t\t\tBidsExtension: %1").arg(BidsExtension));
         str += utils::Print(QString("\t\t\t\tBehavioralFileCount: %1").arg(BehavioralFileCount));
         str += utils::Print(QString("\t\t\t\tBehavioralSize: %1").arg(BehavioralSize));
-        str += utils::Print(QString("\t\t\t\tDatetime: %1").arg(DateTime.toString("yyyy-MM-dd HH:mm:ss")));
+        str += utils::Print(QString("\t\t\t\tDatetime: %1").arg(DateTime));
         str += utils::Print(QString("\t\t\t\tDescription: %1").arg(Description));
         str += utils::Print(QString("\t\t\t\tExperimentName: %1").arg(experimentRowID));
         str += utils::Print(QString("\t\t\t\tFileCount: %1").arg(FileCount));
@@ -462,7 +461,7 @@ QString squirrelSeries::PrintSeries(PrintFormat p) {
 QString squirrelSeries::PrintTree(bool isLast) {
     QString str;
 
-    QString dateTime = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+    QString dateTime = DateTime;
     QString protocol = Protocol.trimmed();
     QString seriesDesc = Description.trimmed();
     if (dateTime == "")
@@ -507,7 +506,7 @@ QJsonObject squirrelSeries::ToJSON() {
         json["Protocol"] = Protocol;
     json["Run"] = Run;
     json["SequenceNumber"] = SequenceNumber;
-    json["SeriesDatetime"] = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+    json["SeriesDatetime"] = DateTime;
     json["SeriesNumber"] = SeriesNumber;
     json["SeriesUID"] = SeriesUID;
     json["Size"] = Size;
@@ -692,7 +691,7 @@ QHash<QString, QString> squirrelSeries::GetData(DatasetType d) {
         data["Series.Number"] = QString("%1").arg(SeriesNumber);
         break;
     case DatasetBasic:
-        data["Series.Datetime"] = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+        data["Series.Datetime"] = DateTime;
         data["Series.Description"] = Description;
         data["Series.FileCount"] = QString("%1").arg(FileCount);
         data["Series.Number"] = QString("%1").arg(SeriesNumber);
@@ -708,7 +707,7 @@ QHash<QString, QString> squirrelSeries::GetData(DatasetType d) {
         data["Series.BidsTask"] = BidsTask;
         data["Series.BehavioralFileCount"] = QString("%1").arg(BehavioralFileCount);
         data["Series.BehavioralSize"] = QString("%1").arg(BehavioralSize);
-        data["Series.Datetime"] = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+        data["Series.Datetime"] = DateTime;
         data["Series.Description"] = Description;
         data["Series.ExperimentName"] = QString("%1").arg(experimentRowID);
         data["Series.FileCount"] = QString("%1").arg(FileCount);

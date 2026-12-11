@@ -33,11 +33,12 @@ void squirrelIntervention::Populate(const QSqlQuery &q) {
     objectID            = q.value("InterventionRowID").toLongLong();
     subjectRowID        = q.value("SubjectRowID").toLongLong();
     AdministrationRoute = q.value("AdministrationRoute").toString();
-    DateEnd             = q.value("DateEnd").toDateTime();
-    DateRecordCreate    = q.value("DateRecordCreate").toDateTime();
-    DateRecordEntry     = q.value("DateRecordEntry").toDateTime();
-    DateRecordModify    = q.value("DateRecordModify").toDateTime();
-    DateStart           = q.value("DateStart").toDateTime();
+    DateEnd             = PartialDate::Normalize(q.value("DateEnd").toString());
+    DateRecordCreate    = PartialDate::Normalize(q.value("DateRecordCreate").toString());
+    DateRecordEntry     = PartialDate::Normalize(q.value("DateRecordEntry").toString());
+    DateRecordModify    = PartialDate::Normalize(q.value("DateRecordModify").toString());
+    DateStart           = PartialDate::Normalize(q.value("DateStart").toString());
+    SequenceNumber      = q.value("SequenceNumber").toInt();
     Description         = q.value("Description").toString();
     DoseAmount          = q.value("DoseAmount").toDouble();
     DoseFrequency       = q.value("DoseFrequency").toString();
@@ -106,9 +107,10 @@ bool squirrelIntervention::Store() {
 
     /* insert if the object doesn't exist ... */
     if (objectID < 0) {
-        q.prepare("insert into Intervention (SubjectRowID, InterventionName, DateStart, DateEnd, DateRecordCreate, DateRecordEntry, DateRecordModify, DoseString, DoseAmount, DoseFrequency, AdministrationRoute, InterventionClass, DoseKey, DoseUnit, FrequencyModifier, FrequencyValue, FrequencyUnit, Description, Rater, Notes) values (:SubjectRowID, :InterventionName, :DateStart, :DateEnd, :DateRecordCreate, :DateRecordEntry, :DateRecordModify, :DoseString, :DoseAmount, :DoseFrequency, :AdministrationRoute, :InterventionClass, :DoseKey, :DoseUnit, :FrequencyModifier, :FrequencyValue, :FrequencyUnit, :Description, :Rater, :Notes)");
+        q.prepare("insert into Intervention (SubjectRowID, InterventionName, DateStart, DateEnd, DateRecordCreate, DateRecordEntry, DateRecordModify, DoseString, DoseAmount, DoseFrequency, AdministrationRoute, InterventionClass, DoseKey, DoseUnit, FrequencyModifier, FrequencyValue, FrequencyUnit, Description, Rater, Notes, SequenceNumber) values (:SubjectRowID, :InterventionName, :DateStart, :DateEnd, :DateRecordCreate, :DateRecordEntry, :DateRecordModify, :DoseString, :DoseAmount, :DoseFrequency, :AdministrationRoute, :InterventionClass, :DoseKey, :DoseUnit, :FrequencyModifier, :FrequencyValue, :FrequencyUnit, :Description, :Rater, :Notes, (select coalesce(max(SequenceNumber), 0) + 1 from Intervention where SubjectRowID = :SeqSubjectRowID))");
 
         q.bindValue(":SubjectRowID", subjectRowID);
+        q.bindValue(":SeqSubjectRowID", subjectRowID);   /* next sequence number within the subject */
         q.bindValue(":InterventionName", InterventionName);
         q.bindValue(":DateStart", DateStart);
         q.bindValue(":DateEnd", DateEnd);
@@ -173,6 +175,7 @@ bool squirrelIntervention::Store() {
  */
 bool squirrelIntervention::Store(QSqlQuery &q) {
     q.bindValue(":SubjectRowID", subjectRowID);
+    q.bindValue(":SeqSubjectRowID", subjectRowID);   /* next sequence number within the subject */
     q.bindValue(":InterventionName", InterventionName);
     q.bindValue(":DateStart", DateStart);
     q.bindValue(":DateEnd", DateEnd);
@@ -209,11 +212,11 @@ QJsonObject squirrelIntervention::ToJSON() {
     QJsonObject json;
 
     json["AdministrationRoute"] = AdministrationRoute;
-    json["DateInterventionEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateInterventionStart"] = DateStart.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateRecordCreate"] = DateRecordCreate.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateRecordEntry"] = DateRecordEntry.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateRecordModify"] = DateRecordModify.toString("yyyy-MM-dd HH:mm:ss");
+    json["DateInterventionEnd"] = DateEnd;
+    json["DateInterventionStart"] = DateStart;
+    json["DateRecordCreate"] = DateRecordCreate;
+    json["DateRecordEntry"] = DateRecordEntry;
+    json["DateRecordModify"] = DateRecordModify;
     json["DoseAmount"] = DoseAmount;
     json["DoseFrequency"] = DoseFrequency;
     json["DoseKey"] = DoseKey;
@@ -243,11 +246,11 @@ QString squirrelIntervention::PrintIntervention() {
 
     str += utils::Print("\t\t\t----- Intervention -----");
     str += utils::Print(QString("\t\t\tAdministrationRoute: %1").arg(AdministrationRoute));
-    str += utils::Print(QString("\t\t\tDateEnd: %1").arg(DateEnd.toString("yyyy-MM-dd HH:mm:ss")));
-    str += utils::Print(QString("\t\t\tDateRecordCreate: %1").arg(DateRecordCreate.toString("yyyy-MM-dd HH:mm:ss")));
-    str += utils::Print(QString("\t\t\tDateRecordEntry: %1").arg(DateRecordEntry.toString("yyyy-MM-dd HH:mm:ss")));
-    str += utils::Print(QString("\t\t\tDateRecordModify: %1").arg(DateRecordModify.toString("yyyy-MM-dd HH:mm:ss")));
-    str += utils::Print(QString("\t\t\tDateStart: %1").arg(DateStart.toString("yyyy-MM-dd HH:mm:ss")));
+    str += utils::Print(QString("\t\t\tDateEnd: %1").arg(DateEnd));
+    str += utils::Print(QString("\t\t\tDateRecordCreate: %1").arg(DateRecordCreate));
+    str += utils::Print(QString("\t\t\tDateRecordEntry: %1").arg(DateRecordEntry));
+    str += utils::Print(QString("\t\t\tDateRecordModify: %1").arg(DateRecordModify));
+    str += utils::Print(QString("\t\t\tDateStart: %1").arg(DateStart));
     str += utils::Print(QString("\t\t\tDescription: %1").arg(Description));
     str += utils::Print(QString("\t\t\tDoseAmount: %1").arg(DoseAmount));
     str += utils::Print(QString("\t\t\tDoseFrequency: %1").arg(DoseFrequency));
@@ -284,19 +287,19 @@ QHash<QString, QString> squirrelIntervention::GetData(DatasetType d) {
         break;
     case DatasetBasic:
         data["Intervention.AdministrationRoute"] = AdministrationRoute;
-        data["Intervention.DateInterventionEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
-        data["Intervention.DateInterventionStart"] = DateStart.toString("yyyy-MM-dd HH:mm:ss");
+        data["Intervention.DateInterventionEnd"] = DateEnd;
+        data["Intervention.DateInterventionStart"] = DateStart;
         data["Intervention.DoseAmount"] = QString("%1").arg(DoseAmount);
         data["Intervention.DoseString"] = DoseString;
         data["Intervention.InterventionName"] = InterventionName;
         break;
     case DatasetFull:
         data["Intervention.AdministrationRoute"] = AdministrationRoute;
-        data["Intervention.DateInterventionEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
-        data["Intervention.DateInterventionStart"] = DateStart.toString("yyyy-MM-dd HH:mm:ss");
-        data["Intervention.DateRecordCreate"] = DateRecordCreate.toString("yyyy-MM-dd HH:mm:ss");
-        data["Intervention.DateRecordEntry"] = DateRecordEntry.toString("yyyy-MM-dd HH:mm:ss");
-        data["Intervention.DateRecordModify"] = DateRecordModify.toString("yyyy-MM-dd HH:mm:ss");
+        data["Intervention.DateInterventionEnd"] = DateEnd;
+        data["Intervention.DateInterventionStart"] = DateStart;
+        data["Intervention.DateRecordCreate"] = DateRecordCreate;
+        data["Intervention.DateRecordEntry"] = DateRecordEntry;
+        data["Intervention.DateRecordModify"] = DateRecordModify;
         data["Intervention.DoseAmount"] = QString("%1").arg(DoseAmount);
         data["Intervention.DoseFrequency"] = DoseFrequency;
         data["Intervention.DoseKey"] = DoseKey;

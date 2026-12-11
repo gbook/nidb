@@ -24,6 +24,7 @@
 #ifndef SQUIRRELPIPELINE_H
 #define SQUIRRELPIPELINE_H
 #include <QtSql>
+#include "partialdate.h"
 #include <QString>
 #include <QDateTime>
 #include <QJsonObject>
@@ -92,7 +93,8 @@ public:
     void SetDatabaseUUID(QString dbID) { databaseUUID = dbID; }
 
     /* JSON elements */
-    QDateTime PipelineCreateDate;           /*!< date the pipeline was created */
+
+    /* dates and datetimes are QStrings in PartialDate's canonical form (see partialdate.h) */    QString   PipelineCreateDate;           /*!< date the pipeline was created */
     QString ClusterEngine;            /*!< [NiDB] compute cluster engine (sge, slurm) */
     QString ClusterQueue;           /*!< [NiDB] compute cluster queue */
     QString ClusterSubmitHost;      /*!< [NiDB] hostname of the sge/slurm submit node */

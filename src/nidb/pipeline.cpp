@@ -376,7 +376,7 @@ squirrelPipeline pipeline::GetSquirrelObject(QString databaseUUID) {
     s.ClusterUser = clusterUser;
     s.PipelineAnalysisLevel = level;
     s.PipelineCompleteFiles = completeFiles;
-    s.PipelineCreateDate = createDate;
+    s.PipelineCreateDate = PartialDate::FromDateTime(createDate).ToString();
     s.PipelineDescription = desc;
     s.PipelineDirectory = directory;
     s.PipelineDirectoryStructure = dirStructure;

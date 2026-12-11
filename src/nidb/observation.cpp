@@ -312,11 +312,11 @@ void observation::PrintObservationInfo() {
 squirrelObservation observation::GetSquirrelObject(QString databaseUUID) {
     squirrelObservation sqrl(databaseUUID);
 
-    sqrl.DateEnd         = dateObservationEnd;
-    sqrl.DateRecordCreate = dateRecordCreate;
-    sqrl.DateRecordEntry = dateRecordEntry;
-    sqrl.DateRecordModify = dateRecordModify;
-    sqrl.DateStart       = dateObservationStart;
+    sqrl.DateEnd         = PartialDate::FromDateTime(dateObservationEnd).ToString();
+    sqrl.DateRecordCreate = PartialDate::FromDateTime(dateRecordCreate).ToString();
+    sqrl.DateRecordEntry = PartialDate::FromDateTime(dateRecordEntry).ToString();
+    sqrl.DateRecordModify = PartialDate::FromDateTime(dateRecordModify).ToString();
+    sqrl.DateStart       = PartialDate::FromDateTime(dateObservationStart).ToString();
     sqrl.Description     = observationDescription;
     sqrl.Duration        = observationDuration;
     sqrl.InstrumentName  = observationInstrument;

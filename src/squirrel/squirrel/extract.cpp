@@ -152,11 +152,11 @@ bool extract::DoExtract(squirrel *sqrl, QString outputPath, QString objectType, 
             desc = QString("analysis [%1-%2-%3]").arg(subjectID).arg(studyNum).arg(objectIdentifier);
             break;
         case Observation:
-            rowID = sqrl->FindObservation(subjectID, objectIdentifier, utils::StringToDatetime(objectDate));
+            rowID = sqrl->FindObservation(subjectID, objectIdentifier, objectDate);
             desc = QString("observation [%1] with DateStart [%2] for subject [%3]").arg(objectIdentifier).arg(objectDate).arg(subjectID);
             break;
         case Intervention:
-            rowID = sqrl->FindIntervention(subjectID, objectIdentifier, utils::StringToDatetime(objectDate));
+            rowID = sqrl->FindIntervention(subjectID, objectIdentifier, objectDate);
             desc = QString("intervention [%1] with DateStart [%2] for subject [%3]").arg(objectIdentifier).arg(objectDate).arg(subjectID);
             break;
         case Experiment:

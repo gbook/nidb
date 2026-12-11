@@ -64,6 +64,7 @@ public:
     bool WriteBIDS(QList<qint64> seriesids, QStringList modalities, QString odir, QString bidsreadme, QStringList bidsflags, QString &msg);
     QJsonObject GetSeriesSidecarFromDB(int seriesid, QString modality);
     bool WriteExportPackage(qint64 exportid, QString zipfilepath, QString &msg);
+    bool RunSquirrelWrite(squirrel &sqrl, int numSeriesTotal, int &numSeriesPrepared, QStringList &writeLog, QString caller);
     bool WriteSquirrel(qint64 exportid, QString name, QString desc, QStringList downloadflags, QStringList squirrelflags, QList<qint64> seriesids, QStringList modalities, QString odir, QString &msg);
 
     /* archive helper functions */

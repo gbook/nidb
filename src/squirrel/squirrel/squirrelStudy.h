@@ -23,6 +23,7 @@
 #ifndef SQUIRRELSTUDY_H
 #define SQUIRRELSTUDY_H
 #include <QtSql>
+#include "partialdate.h"
 #include <QString>
 #include <QDateTime>
 #include <QJsonObject>
@@ -70,7 +71,8 @@ public:
     QString msg;            /*!< reason(s) the object is invalid, set by Validate(). Blank if the object is valid */
 
     /* JSON elements */
-    QDateTime DateTime;     /*!< start datetime of the study */
+
+    /* dates and datetimes are QStrings in PartialDate's canonical form (see partialdate.h) */    QString   DateTime;     /*!< start datetime of the study */
     QString Description;    /*!< Description of the imaging study */
     QString Equipment;      /*!< Equipment the study was run on */
     QString Modality;       /*!< study modality */

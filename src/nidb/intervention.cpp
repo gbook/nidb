@@ -128,9 +128,9 @@ void intervention::PrintInterventionInfo() {
 squirrelIntervention intervention::GetSquirrelObject(QString databaseUUID) {
     squirrelIntervention sqrl(databaseUUID);
 
-    sqrl.DateEnd = dateEnd;
-    sqrl.DateRecordEntry = dateRecordEntry;
-    sqrl.DateStart = dateStart;
+    sqrl.DateEnd = PartialDate::FromDateTime(dateEnd).ToString();
+    sqrl.DateRecordEntry = PartialDate::FromDateTime(dateRecordEntry).ToString();
+    sqrl.DateStart = PartialDate::FromDateTime(dateStart).ToString();
     sqrl.Description = doseDesc;
     sqrl.DoseAmount = doseAmount.toDouble();
     sqrl.DoseFrequency = doseFrequency;

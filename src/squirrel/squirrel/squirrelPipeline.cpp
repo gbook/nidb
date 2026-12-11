@@ -73,7 +73,7 @@ bool squirrelPipeline::Get() {
         ClusterUser = q.value("ClusterUser").toString();
         PipelineAnalysisLevel = q.value("PipelineAnalysisLevel").toInt();
         PipelineCompleteFiles = q.value("PipelineCompleteFiles").toString().split(",");
-        PipelineCreateDate = q.value("PipelineCreateDate").toDateTime();
+        PipelineCreateDate = PartialDate::Normalize(q.value("PipelineCreateDate").toString());
         PipelineDescription = q.value("PipelineDescription").toString();
         PipelineDirectory = q.value("PipelineDirectory").toString();
         PipelineDirectoryStructure = q.value("PipelineDirectoryStructure").toString();
@@ -401,7 +401,7 @@ QJsonObject squirrelPipeline::ToJSON(QString path) {
     json["FlagSetupUseTempDirectory"] = flags.SetupUseTempDirectory;
     json["PipelineAnalysisLevel"] = PipelineAnalysisLevel;
     json["PipelineCompleteFiles"] = QJsonArray::fromStringList(PipelineCompleteFiles);
-    json["PipelineCreateDate"] = PipelineCreateDate.toString("yyyy-MM-dd HH:mm:ss");
+    json["PipelineCreateDate"] = PipelineCreateDate;
     json["PipelineDescription"] = PipelineDescription;
     json["PipelineDirectory"] = PipelineDirectory;
     json["PipelineDirectoryStructure"] = PipelineDirectoryStructure;
@@ -485,7 +485,7 @@ QHash<QString, QString> squirrelPipeline::GetData(DatasetType d) {
     if (d == DatasetBasic || d == DatasetFull) {
         data["Pipeline.PipelineVersion"] = QString("%1").arg(PipelineVersion);
         data["Pipeline.PipelineAnalysisLevel"] = QString("%1").arg(PipelineAnalysisLevel);
-        data["Pipeline.PipelineCreateDate"] = PipelineCreateDate.toString("yyyy-MM-dd HH:mm:ss");
+        data["Pipeline.PipelineCreateDate"] = PipelineCreateDate;
         data["Pipeline.PipelineDescription"] = PipelineDescription;
         data["Pipeline.DataStepCount"] = QString("%1").arg(dataSteps.size());
     }
@@ -545,7 +545,7 @@ QString squirrelPipeline::PrintPipeline() {
     str += utils::Print(QString("\tFlagSetupUseTempDirectory: %1").arg(flags.SetupUseTempDirectory));
     str += utils::Print(QString("\tPipelineAnalysisLevel: %1").arg(PipelineAnalysisLevel));
     str += utils::Print(QString("\tPipelineCompleteFiles: %1").arg(PipelineCompleteFiles.join(",")));
-    str += utils::Print(QString("\tPipelineCreateDate: %1").arg(PipelineCreateDate.toString()));
+    str += utils::Print(QString("\tPipelineCreateDate: %1").arg(PipelineCreateDate));
     str += utils::Print(QString("\tPipelineDescription: %1").arg(PipelineDescription));
     str += utils::Print(QString("\tPipelineDirectory: %1").arg(PipelineDirectory));
     str += utils::Print(QString("\tPipelineDirectoryStructure: %1").arg(PipelineDirectoryStructure));

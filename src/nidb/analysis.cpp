@@ -236,9 +236,9 @@ QJsonObject analysis::GetJSONObject() {
 squirrelAnalysis analysis::GetSquirrelObject(QString databaseUUID) {
     squirrelAnalysis s(databaseUUID);
 
-    s.DateClusterEnd = clusterEndDate;
-    s.DateClusterStart = clusterStartDate;
-    s.DateEnd = endDate;
+    s.DateClusterEnd = PartialDate::FromDateTime(clusterEndDate).ToString();
+    s.DateClusterStart = PartialDate::FromDateTime(clusterStartDate).ToString();
+    s.DateEnd = PartialDate::FromDateTime(endDate).ToString();
     s.Hostname = hostname;
     s.StatusMessage = statusmessage;
     s.SeriesCount = numSeries;
@@ -247,7 +247,7 @@ squirrelAnalysis analysis::GetSquirrelObject(QString databaseUUID) {
 	//s.runTime;
 	//s.setupTime;
     s.Size = diskSize;
-    s.DateStart = startDate;
+    s.DateStart = PartialDate::FromDateTime(startDate).ToString();
     s.Status = status;
     s.Successful = isComplete;
 

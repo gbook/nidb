@@ -1,5 +1,5 @@
 # ------------------------------------------------------------------------------
-# squirrel-gui: Qt Widgets viewer for squirrel packages (view only in v1)
+# squirrel-gui: Qt Widgets viewer for squirrel packages
 # ------------------------------------------------------------------------------
 # Configured from ../CMakeLists.txt, which provides the squirrellib target.
 # This file is not a project on its own: open src/CMakeLists.txt instead.
@@ -24,6 +24,9 @@ add_executable(squirrel-gui WIN32
     detailspane.cpp     detailspane.h
     propertygrid.cpp    propertygrid.h
     extractdialog.cpp   extractdialog.h
+    editpackagedialog.cpp editpackagedialog.h
+    objectedit.cpp      objectedit.h
+    objecteditdialog.cpp objecteditdialog.h
     loadingdialog.cpp   loadingdialog.h
     imageviewer.cpp     imageviewer.h
     imageview.cpp       imageview.h

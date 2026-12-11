@@ -31,6 +31,11 @@ enum class NodeKind {
     Experiment, Pipeline, GroupAnalysis, DataDictionary
 };
 
+/* node kinds that have an editor */
+inline bool IsEditable(NodeKind k) {
+    return k == NodeKind::Package || k == NodeKind::Subject || k == NodeKind::Study || k == NodeKind::Series;
+}
+
 /* a simple table shown in the details pane (child objects, observations, ...) */
 struct NodeTable {
     QString title;
@@ -71,6 +76,7 @@ struct PackageNode {
     QList<NodeTable> extraTabs;     /* observations, interventions, analyses */
     QString readme;                 /* package only */
     QString changes;                /* package only */
+    QString notes;                  /* package only (usually JSON) */
 
     /* series only */
     PropList params;                /* params.json, sorted by key */
@@ -81,7 +87,30 @@ struct PackageNode {
     ExtractPlan extract;
 };
 
+/* the package fields a user can edit (the same set as `squirrel modify
+   --operation update --object package`) */
+struct PackageInfo {
+    QString name;
+    QString description;
+    QString license;
+    QString readme;
+    QString changes;
+    QString notes;
+
+    bool operator==(const PackageInfo &o) const {
+        return name == o.name && description == o.description && license == o.license &&
+               readme == o.readme && changes == o.changes && notes == o.notes;
+    }
+    bool operator!=(const PackageInfo &o) const { return !(*this == o); }
+};
+Q_DECLARE_METATYPE(PackageInfo)
+
 struct PackageSnapshot {
+    /* a key for a node that survives rebuilding the snapshot after an edit
+       (node indices can change when IDs or numbers change) */
+    static QString NodeKey(const PackageNode &n) { return QString("%1:%2:%3").arg(int(n.kind)).arg(n.rowID).arg(n.groupId); }
+    int FindNode(const QString &key) const;
+
     QString path;
     QString name;
     QString dataFormat;
@@ -89,6 +118,8 @@ struct PackageSnapshot {
     int subjectCount = 0;
     int studyCount = 0;
     int seriesCount = 0;
+    PackageInfo info;               /* editable package fields, as stored */
+    bool writable = false;          /* the package file can be written */
     QVector<PackageNode> nodes;    /* nodes[0] is the package root */
 
     QString StatusSummary() const;

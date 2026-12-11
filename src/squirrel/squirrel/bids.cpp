@@ -474,7 +474,7 @@ bool bids::LoadSessionDir(QString sesdir, qint64 subjectRowID, int studyNum, QSt
     if (studyRowID < 0) {
         studyNum = subject.GetNextStudyNumber();
         study.StudyNumber = studyNum;
-        study.DateTime = QDateTime(); /* not the conversion time; set from the data below */
+        study.DateTime = QString(); /* not the conversion time; set from the data below */
         study.subjectRowID = subjectRowID;
         study.Modality = "MR";
         study.Store();
@@ -720,18 +720,18 @@ bool bids::LoadSessionDir(QString sesdir, qint64 subjectRowID, int studyNum, QSt
 
     /* study datetime: the earliest series acquisition time (from scans.tsv), if the
      * study has none yet. A sessions.tsv acq_time, applied later, takes precedence */
-    if (!study.DateTime.isValid()) {
+    if (study.DateTime.isEmpty()) {
         QSqlQuery q(QSqlDatabase::database(sqrl->GetDatabaseUUID()));
         q.prepare("select Datetime from Series where StudyRowID = :id and Datetime is not null and Datetime != ''");
         q.bindValue(":id", studyRowID);
         utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-        QDateTime earliest;
+        PartialDate earliest;
         while (q.next()) {
-            QDateTime dt = q.value("Datetime").toDateTime();
-            if (dt.isValid() && (!earliest.isValid() || (dt < earliest)))
+            PartialDate dt = PartialDate::FromString(q.value("Datetime").toString());
+            if (!dt.IsEmpty() && (earliest.IsEmpty() || (dt < earliest)))
                 earliest = dt;
         }
-        study.DateTime = earliest; /* stays null (no datetime) if no series has one */
+        study.DateTime = earliest.ToString(); /* stays empty (no datetime) if no series has one */
     }
     study.Store(); /* objectID is set, so this updates the existing study row */
 
@@ -781,8 +781,8 @@ bool bids::LoadScansFile(QString f, const QHash<QString, qint64> &seriesByPath, 
             QString acqTime = tsv[i].value("acq_time").trimmed();
             if (acqTime.isEmpty() || (acqTime.toLower() == "n/a"))
                 continue;
-            QDateTime dt = QDateTime::fromString(acqTime, Qt::ISODate);
-            if (!dt.isValid())
+            const QString dt = PartialDate::Normalize(acqTime);
+            if (dt.isEmpty())
                 continue;
             QSqlQuery q(QSqlDatabase::database(sqrl->GetDatabaseUUID()));
             q.prepare("update Series set Datetime = :dt where SeriesRowID = :id");
@@ -1737,7 +1737,7 @@ qint64 bids::ResolveDerivativeStudy(qint64 subjectRowID, QString sesLabel, squir
     st.StudyNumber = subj.GetNextStudyNumber();
     st.Modality = "Derived";
     st.VisitType = sesLabel;
-    st.DateTime = QDateTime(); /* unknown; not the conversion time */
+    st.DateTime = QString(); /* unknown; not the conversion time */
     st.Store();
     sqrl->Log(QString("  Created derived study [%1] for subject [%2]").arg(st.StudyNumber).arg(subj.ID));
     return st.GetObjectID();
@@ -1872,16 +1872,16 @@ bool bids::LoadSessionsFile(QString f, qint64 subjectRowID, squirrel *sqrl) {
         }
 
         /* set the study acquisition datetime from acq_time */
-        QDateTime dt;
+        QString dt;
         if (!acqTime.isEmpty() && (acqTime.toLower() != "n/a")) {
-            dt = QDateTime::fromString(acqTime, Qt::ISODate);
-            if (dt.isValid() && (studyRowID >= 0)) {
+            dt = PartialDate::Normalize(acqTime);
+            if (!dt.isEmpty() && (studyRowID >= 0)) {
                 QSqlQuery q(QSqlDatabase::database(sqrl->GetDatabaseUUID()));
                 q.prepare("update Study set Datetime = :dt where StudyRowID = :id");
                 q.bindValue(":dt", dt);
                 q.bindValue(":id", studyRowID);
                 utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-                sqrl->Log(QString("  Set study [%1] datetime to [%2]").arg(sesLabel).arg(dt.toString(Qt::ISODate)));
+                sqrl->Log(QString("  Set study [%1] datetime to [%2]").arg(sesLabel).arg(dt));
             }
         }
 
@@ -1899,8 +1899,7 @@ bool bids::LoadSessionsFile(QString f, qint64 subjectRowID, squirrel *sqrl) {
             obs.ObservationName = sesLabel.isEmpty() ? col : QString("%1_%2").arg(sesLabel).arg(col);
             ApplyColumnMeta(obs, col, colMeta);
             obs.Value = val;
-            if (dt.isValid())
-                obs.DateStart = dt;
+            obs.DateStart = dt;
             obs.Store();
         }
     }
@@ -1977,11 +1976,11 @@ bool bids::LoadPhenotypeDir(QString phenotypeDir, squirrel *sqrl) {
                 disc = QString("row-%1").arg(++rowSeen[pid]);
 
             /* optional acquisition date for the observation */
-            QDateTime dt;
+            QString dt;
             if (cols.contains("acq_time")) {
                 QString at = tsv[i].value("acq_time").trimmed();
                 if (!at.isEmpty() && (at.toLower() != "n/a"))
-                    dt = QDateTime::fromString(at, Qt::ISODate);
+                    dt = PartialDate::Normalize(at);
             }
 
             foreach (QString col, cols) {
@@ -1994,13 +1993,12 @@ bool bids::LoadPhenotypeDir(QString phenotypeDir, squirrel *sqrl) {
                 squirrelObservation obs(sqrl->GetDatabaseUUID());
                 obs.subjectRowID = subjectRowID;
                 obs.InstrumentName = instrument;
-                /* prefix with the instrument and suffix with the discriminator so the
-                 * (ObservationName, DateStart) uniqueness holds across instruments and rows */
+                /* prefix with the instrument and suffix with the discriminator so each
+                 * name is distinct across instruments and rows */
                 obs.ObservationName = QString("%1_%2%3").arg(instrument).arg(col).arg(disc.isEmpty() ? "" : ("_" + disc));
                 ApplyColumnMeta(obs, col, colMeta);
                 obs.Value = val;
-                if (dt.isValid())
-                    obs.DateStart = dt;
+                obs.DateStart = dt;
                 obs.Store();
             }
         }
@@ -2183,13 +2181,13 @@ QStringList bids::OrderSessionsByAcqTime(QStringList sesdirs, QString sessionsFi
     if (!utils::ParseTSV(utils::ReadTextFileToString(sessionsFile), tsv, cols, m) || !cols.contains("acq_time"))
         return sesdirs;
 
-    QHash<QString, QDateTime> acq;
+    QHash<QString, PartialDate> acq;
     for (int i = 0; i < tsv.size(); i++) {
         QString sesid = tsv[i].value("session_id").trimmed();
         if (!sesid.startsWith("ses-"))
             sesid = "ses-" + sesid;
-        QDateTime dt = QDateTime::fromString(tsv[i].value("acq_time").trimmed(), Qt::ISODate);
-        if (dt.isValid())
+        const PartialDate dt = PartialDate::FromString(tsv[i].value("acq_time").trimmed());
+        if (!dt.IsEmpty())
             acq.insert(sesid, dt);
     }
     foreach (QString s, sesdirs) {

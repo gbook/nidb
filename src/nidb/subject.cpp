@@ -309,7 +309,7 @@ squirrelSubject subject::GetSquirrelObject(QString databaseUUID) {
     squirrelSubject sqrl(databaseUUID);
 
     sqrl.AlternateIDs = altuids;
-    sqrl.DateOfBirth = dob;
+    sqrl.DateOfBirth = PartialDate::FromDate(dob).ToString();
     sqrl.Ethnicity1 = ethnicity1;
     sqrl.Ethnicity2 = ethnicity2;
     sqrl.Gender = gender;

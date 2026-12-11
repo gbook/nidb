@@ -3,12 +3,14 @@
   Right-hand side of the main window: breadcrumb, title, Extract button and the
   tabs for the selected object.
 
-    package          Overview, README, Changes
+    package          Overview, README, Changes, Notes
     group            Overview
     subject          Overview, Observations, Interventions
     study            Overview, Analyses
     series           Overview, Image, Parameters, Files
     experiment etc.  Overview
+
+  Package, subject, study and series show an Edit button.
 
   The Files and Image tabs load on demand through the package worker
   (FilesNeeded / ImagesNeeded); MainWindow passes the results back.
@@ -36,6 +38,10 @@ public:
     explicit DetailsPane(QWidget *parent = nullptr);
 
     void SetSnapshot(SnapshotPtr snap);
+    /* same package structure, new values (after an edit): keeps the loaded
+       file lists and images, and redraws the current node */
+    void ReplaceSnapshot(SnapshotPtr snap);
+    void RefreshIcons();
     void ShowNode(int node);
     int CurrentNode() const { return node; }
 
@@ -46,6 +52,7 @@ public:
 signals:
     void NodeActivated(int node);
     void ExtractRequested(int node);
+    void EditRequested(int node, const QString &tabId);
     void FilesNeeded(int node, const QString &virtualPath);
     void ImagesNeeded(int node, const QString &virtualPath);
 
@@ -54,6 +61,7 @@ private:
     void AddTab(QWidget *page, const QString &label, const QString &id, bool dynamic);
     QWidget *TablePage(const NodeTable &t);
     QWidget *TextPage(const QString &text, const QString &emptyText);
+    QWidget *NotesPage(const QString &text);
     void FillTable(QTableWidget *table, const NodeTable &t);
     void FillParams();
     void OnTabChanged(int index);
@@ -66,6 +74,7 @@ private:
     QLabel *title;
     QLabel *subtitle;
     QPushButton *extractButton;
+    QPushButton *editButton;
     QTabWidget *tabs;
     QList<QWidget *> dynamicPages;
     QString lastSeriesTab = "overview";

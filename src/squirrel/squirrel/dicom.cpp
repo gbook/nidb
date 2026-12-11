@@ -116,7 +116,7 @@ bool dicom::LoadToSquirrel(QString dir, squirrel *sqrl) {
                     subjectRowID = sqrl->FindSubject(subjectID);
                     if (subjectRowID < 0) {
                         sqrl->Log(QString("Creating squirrel Subject [%1]").arg(subjectID));
-                        currSubject.DateOfBirth = QDate::fromString(tags["PatientBirthDate"], "yyyy-MM-dd");
+                        currSubject.DateOfBirth = (tags["PatientBirthDate"] == "0001-01-01") ? QString() : PartialDate::Normalize(tags["PatientBirthDate"]); /* 0001-01-01 marks a missing birth date (see squirrelImageIO) */
                         currSubject.Gender = tags["PatientSex"].left(1);
                         currSubject.ID = subjectID;
                         currSubject.Sex = tags["PatientSex"].left(1);
@@ -131,7 +131,7 @@ bool dicom::LoadToSquirrel(QString dir, squirrel *sqrl) {
                     studyRowID = sqrl->FindStudyByUID(studyID);
                     if (studyRowID < 0) {
                         sqrl->Log(QString("Creating squirrel Study [%1]").arg(studyID));
-                        currStudy.DateTime = QDateTime::fromString(tags["StudyDateTime"], "yyyy-MM-dd HH:mm:ss");
+                        currStudy.DateTime = PartialDate::Normalize(tags["StudyDateTime"]);
                         currStudy.Description = tags["StudyDescription"];
                         currStudy.Modality = tags["Modality"];
                         currStudy.StudyUID = studyID;
@@ -150,7 +150,7 @@ bool dicom::LoadToSquirrel(QString dir, squirrel *sqrl) {
                     currSeries.Description = tags["SeriesDescription"];
                     currSeries.Protocol = tags["Protocol"];
                     currSeries.SeriesNumber = tags["SeriesNumber"].toLongLong();
-                    currSeries.DateTime = QDateTime::fromString(tags["SeriesDateTime"], "yyyy-MM-dd HH:mm:ss");
+                    currSeries.DateTime = PartialDate::Normalize(tags["SeriesDateTime"]);
                     currSeries.FileCount = numfiles;
                     currSeries.SeriesUID = tags["SeriesInstanceUID"];
                     currSeries.stagedFiles = files;

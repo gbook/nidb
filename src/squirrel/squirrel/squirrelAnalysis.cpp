@@ -43,10 +43,10 @@ void squirrelAnalysis::Populate(const QSqlQuery &q) {
     pipelineRowID    = q.value("PipelineRowID").toLongLong();
     studyRowID       = q.value("StudyRowID").toLongLong();
     AnalysisName     = q.value("AnalysisName").toString();
-    DateClusterEnd   = q.value("ClusterEndDate").toDateTime();
-    DateClusterStart = q.value("ClusterStartDate").toDateTime();
-    DateEnd          = q.value("EndDate").toDateTime();
-    DateStart        = q.value("StartDate").toDateTime();
+    DateClusterEnd   = PartialDate::Normalize(q.value("ClusterEndDate").toString());
+    DateClusterStart = PartialDate::Normalize(q.value("ClusterStartDate").toString());
+    DateEnd          = PartialDate::Normalize(q.value("EndDate").toString());
+    DateStart        = PartialDate::Normalize(q.value("StartDate").toString());
     Hostname         = q.value("Hostname").toString();
     StatusMessage    = q.value("StatusMessage").toString();
     if (q.record().contains("PipelineName"))
@@ -194,10 +194,10 @@ QJsonObject squirrelAnalysis::ToJSON() {
     QJsonObject json;
 
     json["AnalysisName"] = AnalysisName;
-    json["DateClusterEnd"] = DateClusterEnd.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateClusterStart"] = DateClusterStart.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateStart"] = DateStart.toString("yyyy-MM-dd HH:mm:ss");
+    json["DateClusterEnd"] = DateClusterEnd;
+    json["DateClusterStart"] = DateClusterStart;
+    json["DateEnd"] = DateEnd;
+    json["DateStart"] = DateStart;
     json["Hostname"] = Hostname;
     json["StatusMessage"] = StatusMessage;
     json["PipelineName"] = PipelineName;
@@ -231,18 +231,18 @@ QHash<QString, QString> squirrelAnalysis::GetData(DatasetType d) {
             data["Analysis.PipelineName"] = PipelineName;
             break;
         case DatasetBasic:
-            data["Analysis.DateEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
-            data["Analysis.DateStart"] = DateStart.toString("yyyy-MM-dd HH:mm:ss");
+            data["Analysis.DateEnd"] = DateEnd;
+            data["Analysis.DateStart"] = DateStart;
             data["Analysis.PipelineName"] = PipelineName;
             data["Analysis.Status"] = Status;
             data["Analysis.Successful"] = Successful ? "true" : "false";
             break;
         case DatasetFull:
             data["Analysis.AnalysisName"] = AnalysisName;
-            data["Analysis.DateClusterEnd"] = DateClusterEnd.toString("yyyy-MM-dd HH:mm:ss");
-            data["Analysis.DateClusterStart"] = DateClusterStart.toString("yyyy-MM-dd HH:mm:ss");
-            data["Analysis.DateEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
-            data["Analysis.DateStart"] = DateStart.toString("yyyy-MM-dd HH:mm:ss");
+            data["Analysis.DateClusterEnd"] = DateClusterEnd;
+            data["Analysis.DateClusterStart"] = DateClusterStart;
+            data["Analysis.DateEnd"] = DateEnd;
+            data["Analysis.DateStart"] = DateStart;
             data["Analysis.Hostname"] = Hostname;
             data["Analysis.PipelineName"] = PipelineName;
             data["Analysis.PipelineVersion"] = QString("%1").arg(PipelineVersion);
@@ -274,10 +274,10 @@ QString squirrelAnalysis::PrintAnalysis() {
 
     str += utils::Print("\t\t\t\t----- ANALYSIS -----");
     str += utils::Print(QString("\t\t\t\tAnalysisName: %1").arg(AnalysisName));
-    str += utils::Print(QString("\t\t\t\tDateClusterEnd: %1").arg(DateClusterEnd.toString("yyyy-MM-dd HH:mm:ss")));
-    str += utils::Print(QString("\t\t\t\tDateClusterStart: %1").arg(DateClusterStart.toString("yyyy-MM-dd HH:mm:ss")));
-    str += utils::Print(QString("\t\t\t\tDateEnd: %1").arg(DateEnd.toString("yyyy-MM-dd HH:mm:ss")));
-    str += utils::Print(QString("\t\t\t\tDateStart: %1").arg(DateStart.toString("yyyy-MM-dd HH:mm:ss")));
+    str += utils::Print(QString("\t\t\t\tDateClusterEnd: %1").arg(DateClusterEnd));
+    str += utils::Print(QString("\t\t\t\tDateClusterStart: %1").arg(DateClusterStart));
+    str += utils::Print(QString("\t\t\t\tDateEnd: %1").arg(DateEnd));
+    str += utils::Print(QString("\t\t\t\tDateStart: %1").arg(DateStart));
     str += utils::Print(QString("\t\t\t\tHostname: %1").arg(Hostname));
     str += utils::Print(QString("\t\t\t\tStatusMessage: %1").arg(StatusMessage));
     str += utils::Print(QString("\t\t\t\tPipelineName: %1").arg(PipelineName));

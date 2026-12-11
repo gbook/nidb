@@ -38,6 +38,7 @@ add_library(squirrellib STATIC
     squirrelStudy.cpp
     squirrelSubject.cpp
     utils.cpp
+    partialdate.cpp
 
     bids.h
     convert.h
@@ -62,6 +63,7 @@ add_library(squirrellib STATIC
     squirrelTypes.h
     squirrelVersion.h
     utils.h
+    partialdate.h
 )
 set_target_properties(squirrellib PROPERTIES OUTPUT_NAME squirrel)
 
@@ -90,11 +92,14 @@ if(UNIX)
         ${DCM2NIIX_DIR}/nii_foreign.cpp
         ${DCM2NIIX_DIR}/nii_ortho.cpp
         ${DCM2NIIX_DIR}/jpg_0XC3.cpp
+        ${DCM2NIIX_DIR}/dicom_fragments.cpp
+        ${DCM2NIIX_DIR}/reproin.cpp
         ${DCM2NIIX_DIR}/ujpeg.cpp
         ${DCM2NIIX_DIR}/cJSON.cpp
         ${DCM2NIIX_DIR}/base64.cpp)
     target_sources(squirrellib PRIVATE ${DCM2NIIX_SOURCES})
-    # Bundled, unmodified third-party code with many upstream warnings: silence
+    # Bundled third-party code (upstream v1.0.20261029 console/, plus a local
+    # bounds-checking fix in readCSAImageHeader) with many upstream warnings: silence
     # warnings for these files only, so squirrel's own warnings stay visible.
     set_source_files_properties(${DCM2NIIX_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
     target_compile_definitions(squirrellib PRIVATE

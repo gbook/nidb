@@ -19,6 +19,7 @@ QIcon Close();
 QIcon Validate();
 QIcon Info();
 QIcon Extract();
+QIcon Edit();
 QIcon Search();
 
 } // namespace Icons

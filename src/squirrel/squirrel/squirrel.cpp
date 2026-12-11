@@ -88,7 +88,7 @@ bool progressCallback(qint64 val) {
 squirrel::squirrel(bool dbg, bool q)
 {
     DataFormat = "nifti4dgz";
-    Datetime = QDateTime::currentDateTime();
+    Datetime = PartialDate::Now().ToString();
     Description = "Squirrel package";
     PackageFormat = "squirrel";
     PackageName = "Squirrel package";
@@ -117,7 +117,7 @@ squirrel::squirrel(bool dbg, bool q)
     Debug(QString("Open file limit (RLIMIT_NOFILE soft) is [%1]").arg(nofile), __FUNCTION__);
 
     if (!DatabaseConnect()) {
-        Log("Error connecting to database. Unable to initilize squirrel library");
+        Log("Error connecting to database. Unable to initialize squirrel library");
         isValid = false;
     }
 
@@ -127,8 +127,11 @@ squirrel::squirrel(bool dbg, bool q)
     }
 
     if (!Get7zipLibPath()) {
-        Log("7-zip library not found. Unable to initilize squirrel library");
-        utils::Print(QString("7-zip library not found. Unable to initilize squirrel library"));
+        /* Get7zipLibPath() logged the paths it searched; Log() alone is easy to
+           miss, so print that too */
+        utils::Print("7-zip library (7z.so/7z.dll) not found. Unable to initialize squirrel library");
+        utils::Print("    Searched: " + p7zipSearchedPaths.join(", "));
+        utils::Print("    Set SQUIRREL_7ZIP_LIB to the full path of a modern (23.01+) 7-Zip library to override");
         isValid = false;
     }
 
@@ -216,7 +219,8 @@ bool squirrel::Get7zipLibPath() {
         }
     }
 
-    Log("7-zip library not found. Searched: SQUIRREL_7ZIP_LIB, " + candidates.join(", "));
+    p7zipSearchedPaths = QStringList{"$SQUIRREL_7ZIP_LIB"} + candidates;
+    Log("7-zip library not found. Searched: " + p7zipSearchedPaths.join(", "));
     return false;
 }
 
@@ -557,7 +561,7 @@ bool squirrel::ReadEmbeddedDatabase() {
     if (utils::SQLQuery(qpkg, __FUNCTION__, __FILE__, __LINE__) && qpkg.next()) {
         PackageName = qpkg.value("Name").toString();
         Description = qpkg.value("Description").toString();
-        Datetime = utils::StringToDatetime(qpkg.value("Datetime").toString());
+        Datetime = PartialDate::Normalize(qpkg.value("Datetime").toString());
         SubjectDirFormat = qpkg.value("SubjectDirFormat").toString();
         StudyDirFormat = qpkg.value("StudyDirFormat").toString();
         SeriesDirFormat = qpkg.value("SeriesDirFormat").toString();
@@ -586,6 +590,14 @@ bool squirrel::ReadEmbeddedDatabase() {
 bool squirrel::Read() {
 
     Log(QString("Reading squirrel file [%1]").arg(GetPackagePath()));
+
+    /* The constructor already printed why (e.g. 7-zip library not found).
+       Nothing below can succeed without it, so stop here instead of piling
+       on misleading follow-on errors */
+    if (!isValid) {
+        utils::Print("Squirrel library did not initialize. Not reading package");
+        return false;
+    }
     //utils::Print(QString("Reading squirrel file [%1]").arg(GetPackagePath()), __FUNCTION__);
 
     /* check if file exists */
@@ -640,7 +652,7 @@ bool squirrel::Read() {
     QJsonObject pkgObj = root["package"].toObject();
     Changes = pkgObj["Changes"].toString();
     DataFormat = pkgObj["DataFormat"].toString();
-    Datetime = utils::StringToDatetime(pkgObj["Datetime"].toString());
+    Datetime = PartialDate::Normalize(pkgObj["Datetime"].toString());
     Description = pkgObj["Description"].toString();
     License = pkgObj["License"].toString();
     Notes = pkgObj["Notes"].toString();
@@ -684,9 +696,9 @@ bool squirrel::Read() {
     QSqlQuery qSeriesInsert(dbconn);
     qSeriesInsert.prepare("insert or ignore into Series (StudyRowID, SeriesNumber, Datetime, SeriesUID, Description, Protocol, BidsEntity, BidsSuffix, BidsTask, BidsRun, BidsPhaseEncodingDirection, BidsExtension, Run, ExperimentRowID, Size, Files, FileCount, BehavioralSize, BehavioralFileCount, SequenceNumber, VirtualPath) values (:StudyRowID, :SeriesNumber, :Datetime, :SeriesUID, :Description, :Protocol, :BidsEntity, :BidsSuffix, :BidsTask, :BidsRun, :BidsPhaseEncodingDirection, :BidsExtension, :Run, :ExperimentRowID, :Size, :Files, :FileCount, :BehavioralSize, :BehavioralFileCount, :SequenceNumber, :VirtualPath)");
     QSqlQuery qObservationInsert(dbconn);
-    qObservationInsert.prepare("insert into Observation (SubjectRowID, ObservationName, ObservationType, DateStart, DateEnd, InstrumentName, Rater, Notes, Value, Duration, DateRecordCreate, DateRecordEntry, DateRecordModify, Description) values (:SubjectRowID, :ObservationName, :ObservationType, :DateStart, :DateEnd, :InstrumentName, :Rater, :Notes, :Value, :Duration, :DateRecordCreate, :DateRecordEntry, :DateRecordModify, :Description)");
+    qObservationInsert.prepare("insert into Observation (SubjectRowID, ObservationName, ObservationType, DateStart, DateEnd, InstrumentName, Rater, Notes, Value, Duration, DateRecordCreate, DateRecordEntry, DateRecordModify, Description, SequenceNumber) values (:SubjectRowID, :ObservationName, :ObservationType, :DateStart, :DateEnd, :InstrumentName, :Rater, :Notes, :Value, :Duration, :DateRecordCreate, :DateRecordEntry, :DateRecordModify, :Description, (select coalesce(max(SequenceNumber), 0) + 1 from Observation where SubjectRowID = :SeqSubjectRowID))");
     QSqlQuery qInterventionInsert(dbconn);
-    qInterventionInsert.prepare("insert into Intervention (SubjectRowID, InterventionName, DateStart, DateEnd, DateRecordCreate, DateRecordEntry, DateRecordModify, DoseString, DoseAmount, DoseFrequency, AdministrationRoute, InterventionClass, DoseKey, DoseUnit, FrequencyModifier, FrequencyValue, FrequencyUnit, Description, Rater, Notes) values (:SubjectRowID, :InterventionName, :DateStart, :DateEnd, :DateRecordCreate, :DateRecordEntry, :DateRecordModify, :DoseString, :DoseAmount, :DoseFrequency, :AdministrationRoute, :InterventionClass, :DoseKey, :DoseUnit, :FrequencyModifier, :FrequencyValue, :FrequencyUnit, :Description, :Rater, :Notes)");
+    qInterventionInsert.prepare("insert into Intervention (SubjectRowID, InterventionName, DateStart, DateEnd, DateRecordCreate, DateRecordEntry, DateRecordModify, DoseString, DoseAmount, DoseFrequency, AdministrationRoute, InterventionClass, DoseKey, DoseUnit, FrequencyModifier, FrequencyValue, FrequencyUnit, Description, Rater, Notes, SequenceNumber) values (:SubjectRowID, :InterventionName, :DateStart, :DateEnd, :DateRecordCreate, :DateRecordEntry, :DateRecordModify, :DoseString, :DoseAmount, :DoseFrequency, :AdministrationRoute, :InterventionClass, :DoseKey, :DoseUnit, :FrequencyModifier, :FrequencyValue, :FrequencyUnit, :Description, :Rater, :Notes, (select coalesce(max(SequenceNumber), 0) + 1 from Intervention where SubjectRowID = :SeqSubjectRowID))");
 
     /* For a full (non-quick) read, open the archive ONCE and cache every params.json
        and the per-series file listing. Doing this per series re-opens the archive
@@ -719,7 +731,7 @@ bool squirrel::Read() {
         sqrlPipeline.ClusterSubmitHost = jsonPipeline["ClusterSubmitHost"].toString();
         sqrlPipeline.ClusterUser = jsonPipeline["ClusterUser"].toString();
         sqrlPipeline.PipelineAnalysisLevel = jsonPipeline["PipelineAnalysisLevel"].toInt();
-        sqrlPipeline.PipelineCreateDate = utils::StringToDatetime(jsonPipeline["PipelineCreateDate"].toString());
+        sqrlPipeline.PipelineCreateDate = PartialDate::Normalize(jsonPipeline["PipelineCreateDate"].toString());
         sqrlPipeline.PipelineDescription = jsonPipeline["PipelineDescription"].toString();
         sqrlPipeline.PipelineDirectory = jsonPipeline["PipelineDirectory"].toString();
         sqrlPipeline.PipelineDirectoryStructure = jsonPipeline["PipelineDirectoryStructure"].toString();
@@ -801,7 +813,7 @@ bool squirrel::Read() {
         sqrlSubject.ID = jsonSubject["SubjectID"].toString();
         sqrlSubject.AlternateIDs = jsonSubject["AlternateIDs"].toVariant().toStringList();
         sqrlSubject.GUID = jsonSubject["GUID"].toString();
-        sqrlSubject.DateOfBirth = QDate::fromString(jsonSubject["DateOfBirth"].toString(), "yyyy-MM-dd");
+        sqrlSubject.DateOfBirth = PartialDate::Normalize(jsonSubject["DateOfBirth"].toString());
         sqrlSubject.Sex = jsonSubject["Sex"].toString();
         sqrlSubject.Gender = jsonSubject["Gender"].toString();
         sqrlSubject.EnrollmentGroup = jsonSubject["EnrollmentGroup"].toString();
@@ -821,7 +833,7 @@ bool squirrel::Read() {
             squirrelStudy sqrlStudy(databaseUUID);
 
             sqrlStudy.AgeAtStudy = jsonStudy["AgeAtStudy"].toDouble();
-            sqrlStudy.DateTime = QDateTime::fromString(jsonStudy["StudyDatetime"].toString(), "yyyy-MM-dd hh:mm:ss");
+            sqrlStudy.DateTime = PartialDate::Normalize(jsonStudy["StudyDatetime"].toString());
             sqrlStudy.DayNumber = jsonStudy["DayNumber"].toInt();
             sqrlStudy.Description = jsonStudy["Description"].toString();
             sqrlStudy.Equipment = jsonStudy["Equipment"].toString();
@@ -853,8 +865,7 @@ bool squirrel::Read() {
                 sqrlSeries.BidsTask = jsonSeries["BidsTask"].toString();
                 sqrlSeries.BehavioralFileCount = jsonSeries["BehavioralFileCount"].toInteger();
                 sqrlSeries.BehavioralSize = jsonSeries["BehavioralSize"].toInteger();
-                //sqrlSeries.DateTime = utils::StringToDatetime(jsonSeries["SeriesDatetime"].toString());
-                sqrlSeries.DateTime = QDateTime::fromString(jsonSeries["SeriesDatetime"].toString(), "yyyy-MM-dd hh:mm:ss");
+                sqrlSeries.DateTime = PartialDate::Normalize(jsonSeries["SeriesDatetime"].toString());
                 sqrlSeries.Description = jsonSeries["Description"].toString();
                 sqrlSeries.FileCount = jsonSeries["FileCount"].toInteger();
                 sqrlSeries.Protocol = jsonSeries["Protocol"].toString();
@@ -898,10 +909,10 @@ bool squirrel::Read() {
                 QJsonObject jsonAnalysis = d.toObject();
                 squirrelAnalysis sqrlAnalysis(databaseUUID);
                 sqrlAnalysis.AnalysisName = jsonAnalysis["AnalysisName"].toString();
-                sqrlAnalysis.DateClusterEnd = utils::StringToDatetime(jsonAnalysis["DateClusterEnd"].toString());
-                sqrlAnalysis.DateClusterStart = utils::StringToDatetime(jsonAnalysis["DateClusterStart"].toString());
-                sqrlAnalysis.DateEnd = utils::StringToDatetime(jsonAnalysis["DateEnd"].toString());
-                sqrlAnalysis.DateStart = utils::StringToDatetime(jsonAnalysis["DateStart"].toString());
+                sqrlAnalysis.DateClusterEnd = PartialDate::Normalize(jsonAnalysis["DateClusterEnd"].toString());
+                sqrlAnalysis.DateClusterStart = PartialDate::Normalize(jsonAnalysis["DateClusterStart"].toString());
+                sqrlAnalysis.DateEnd = PartialDate::Normalize(jsonAnalysis["DateEnd"].toString());
+                sqrlAnalysis.DateStart = PartialDate::Normalize(jsonAnalysis["DateStart"].toString());
                 sqrlAnalysis.Hostname = jsonAnalysis["Hostname"].toString();
                 sqrlAnalysis.StatusMessage = jsonAnalysis["StatusMessage"].toString();
                 sqrlAnalysis.PipelineName = jsonAnalysis["PipelineName"].toString();
@@ -926,11 +937,11 @@ bool squirrel::Read() {
         for (const auto &e : jsonObservations) {
             QJsonObject jsonObservation = e.toObject();
             squirrelObservation sqrlObservation(databaseUUID);
-            sqrlObservation.DateEnd = utils::StringToDatetime(jsonObservation["DateEnd"].toString());
-            sqrlObservation.DateStart = utils::StringToDatetime(jsonObservation["DateStart"].toString());
-            sqrlObservation.DateRecordCreate = utils::StringToDatetime(jsonObservation["DateRecordCreate"].toString());
-            sqrlObservation.DateRecordEntry = utils::StringToDatetime(jsonObservation["DateRecordEntry"].toString());
-            sqrlObservation.DateRecordModify = utils::StringToDatetime(jsonObservation["DateRecordModify"].toString());
+            sqrlObservation.DateEnd = PartialDate::Normalize(jsonObservation["DateEnd"].toString());
+            sqrlObservation.DateStart = PartialDate::Normalize(jsonObservation["DateStart"].toString());
+            sqrlObservation.DateRecordCreate = PartialDate::Normalize(jsonObservation["DateRecordCreate"].toString());
+            sqrlObservation.DateRecordEntry = PartialDate::Normalize(jsonObservation["DateRecordEntry"].toString());
+            sqrlObservation.DateRecordModify = PartialDate::Normalize(jsonObservation["DateRecordModify"].toString());
             sqrlObservation.Description = jsonObservation["Description"].toString();
             sqrlObservation.Duration = jsonObservation["Duration"].toDouble();
             sqrlObservation.InstrumentName = jsonObservation["InstrumentName"].toString();
@@ -949,11 +960,11 @@ bool squirrel::Read() {
         for (const auto &f : jsonInterventions) {
             QJsonObject jsonIntervention = f.toObject();
             squirrelIntervention sqrlIntervention(databaseUUID);
-            sqrlIntervention.DateEnd = utils::StringToDatetime(jsonIntervention.contains("DateInterventionEnd") ? jsonIntervention["DateInterventionEnd"].toString() : jsonIntervention["DateEnd"].toString());
-            sqrlIntervention.DateRecordCreate = utils::StringToDatetime(jsonIntervention["DateRecordCreate"].toString());
-            sqrlIntervention.DateRecordEntry = utils::StringToDatetime(jsonIntervention["DateRecordEntry"].toString());
-            sqrlIntervention.DateRecordModify = utils::StringToDatetime(jsonIntervention["DateRecordModify"].toString());
-            sqrlIntervention.DateStart = utils::StringToDatetime(jsonIntervention.contains("DateInterventionStart") ? jsonIntervention["DateInterventionStart"].toString() : jsonIntervention["DateStart"].toString());
+            sqrlIntervention.DateEnd = PartialDate::Normalize(jsonIntervention.contains("DateInterventionEnd") ? jsonIntervention["DateInterventionEnd"].toString() : jsonIntervention["DateEnd"].toString());
+            sqrlIntervention.DateRecordCreate = PartialDate::Normalize(jsonIntervention["DateRecordCreate"].toString());
+            sqrlIntervention.DateRecordEntry = PartialDate::Normalize(jsonIntervention["DateRecordEntry"].toString());
+            sqrlIntervention.DateRecordModify = PartialDate::Normalize(jsonIntervention["DateRecordModify"].toString());
+            sqrlIntervention.DateStart = PartialDate::Normalize(jsonIntervention.contains("DateInterventionStart") ? jsonIntervention["DateInterventionStart"].toString() : jsonIntervention["DateStart"].toString());
             sqrlIntervention.Description = jsonIntervention["Description"].toString();
             sqrlIntervention.DoseAmount = jsonIntervention["DoseAmount"].toDouble();
             sqrlIntervention.DoseFrequency = jsonIntervention["DoseFrequency"].toString();
@@ -980,7 +991,7 @@ bool squirrel::Read() {
         squirrelGroupAnalysis sqrlGroupAnalysis(databaseUUID);
 
         sqrlGroupAnalysis.GroupAnalysisName = jsonGroupAnalysis["GroupAnalysisName"].toString();
-        sqrlGroupAnalysis.DateTime = utils::StringToDatetime(jsonGroupAnalysis["Datetime"].toString());
+        sqrlGroupAnalysis.DateTime = PartialDate::Normalize(jsonGroupAnalysis["Datetime"].toString());
         sqrlGroupAnalysis.Description = jsonGroupAnalysis["Description"].toString();
         sqrlGroupAnalysis.Notes = jsonGroupAnalysis["Notes"].toString();
         sqrlGroupAnalysis.FileCount = jsonGroupAnalysis["FileCount"].toInteger();
@@ -1241,8 +1252,8 @@ bool squirrel::Write() {
     pkgInfo["DataFormat"] = DataFormat;
     /* stamp the write time on the object too, so squirrel.json and the embedded
        squirrel.db (written from these members) carry the same value */
-    Datetime = QDateTime::currentDateTime();
-    pkgInfo["Datetime"] = Datetime.toString("yyyy-MM-dd HH:mm:ss");
+    Datetime = PartialDate::Now().ToString();
+    pkgInfo["Datetime"] = Datetime;
     pkgInfo["Description"] = Description;
     pkgInfo["License"] = License;
     pkgInfo["Notes"] = Notes;
@@ -1485,8 +1496,8 @@ bool squirrel::WriteUpdate() {
     pkgInfo["DataFormat"] = DataFormat;
     /* stamp the write time on the object too, so squirrel.json and the embedded
        squirrel.db (written from these members) carry the same value */
-    Datetime = QDateTime::currentDateTime();
-    pkgInfo["Datetime"] = Datetime.toString("yyyy-MM-dd HH:mm:ss");
+    Datetime = PartialDate::Now().ToString();
+    pkgInfo["Datetime"] = Datetime;
     pkgInfo["Description"] = Description;
     pkgInfo["License"] = License;
     pkgInfo["Notes"] = Notes;
@@ -1714,7 +1725,7 @@ bool squirrel::WriteEmbeddedDatabase(QString &m) {
                        "values (:Name, :Description, :Datetime, :SubjectDirFormat, :StudyDirFormat, :SeriesDirFormat, :PackageDataFormat, :License, :Readme, :Changes, :Notes, :PackageFormat, :SquirrelBuild, :SquirrelVersion, :JsonHash, :FullRead)");
             qp.bindValue(":Name", PackageName);
             qp.bindValue(":Description", Description);
-            qp.bindValue(":Datetime", Datetime.toString("yyyy-MM-dd HH:mm:ss"));
+            qp.bindValue(":Datetime", Datetime);
             qp.bindValue(":SubjectDirFormat", SubjectDirFormat);
             qp.bindValue(":StudyDirFormat", StudyDirFormat);
             qp.bindValue(":SeriesDirFormat", SeriesDirFormat);
@@ -2141,7 +2152,7 @@ QString squirrel::PrintPackage() {
 
     str += utils::Print("Squirrel Package: " + GetPackagePath());
     str += utils::Print(QString("  DataFormat: %1").arg(DataFormat));
-    str += utils::Print(QString("  Date: %1").arg(Datetime.toString()));
+    str += utils::Print(QString("  Date: %1").arg(Datetime));
     str += utils::Print(QString("  Description: %1").arg(Description));
     str += utils::Print(QString("  DirectoryFormat (subject, study, series): %1, %2, %3").arg(SubjectDirFormat).arg(StudyDirFormat).arg(SeriesDirFormat));
     str += utils::Print(QString("  FileMode: %1").arg(fileModeStr));
@@ -3272,7 +3283,7 @@ QList<squirrelObservation> squirrel::GetObservationList(qint64 subjectRowID) {
         q.prepare("select * from Observation order by InstrumentName asc, ObservationName asc");
     }
     else {
-        q.prepare("select * from Observation where SubjectRowID = :id");
+        q.prepare("select * from Observation where SubjectRowID = :id order by SequenceNumber");
         q.bindValue(":id", subjectRowID);
     }
     utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
@@ -3300,7 +3311,7 @@ QList<squirrelIntervention> squirrel::GetInterventionList(qint64 subjectRowID) {
         q.prepare("select * from Intervention order by InterventionName asc");
     }
     else {
-        q.prepare("select * from Intervention where SubjectRowID = :id");
+        q.prepare("select * from Intervention where SubjectRowID = :id order by SequenceNumber");
         q.bindValue(":id", subjectRowID);
     }
     utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
@@ -3816,17 +3827,19 @@ qint64 squirrel::FindDataDictionary(QString dataDictionaryName) {
  * @brief Find an intervention by subject ID, name, and start date
  * @param subjectID the subject's ID string
  * @param interventionName the intervention name
- * @param dateStart the start datetime of the intervention
- * @return the InterventionRowID if found, or -1 if not found
+ * @param dateStart the start date of the intervention, in any form PartialDate accepts
+ * @return the InterventionRowID of the first match (by sequence number), or -1 if not found
  */
-qint64 squirrel::FindIntervention(QString subjectID, QString interventionName, QDateTime dateStart) {
+qint64 squirrel::FindIntervention(QString subjectID, QString interventionName, QString dateStart) {
     qint64 rowid(-1);
     QSqlQuery q(QSqlDatabase::database(databaseUUID));
-    q.prepare("select InterventionRowID from Intervention a left join Subject b on a.SubjectRowID = b.SubjectRowID where a.InterventionName = :InterventionName and b.ID = :SubjectID and a.DateStart = :DateStart");
+    /* dates are stored in PartialDate's canonical form. Names and dates need not
+       be unique (two year-only dates in the same year), so the first by
+       sequence number is returned */
+    q.prepare("select InterventionRowID from Intervention a left join Subject b on a.SubjectRowID = b.SubjectRowID where a.InterventionName = :InterventionName and b.ID = :SubjectID and a.DateStart = :DateStart order by a.SequenceNumber limit 1");
     q.bindValue(":InterventionName", interventionName);
     q.bindValue(":SubjectID", subjectID);
-    /* bind the QDateTime itself, so it is formatted the same way as when the object was stored */
-    q.bindValue(":DateStart", dateStart);
+    q.bindValue(":DateStart", PartialDate::Normalize(dateStart));
     utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
     if (q.next()) {
         rowid = q.value("InterventionRowID").toLongLong();
@@ -3842,17 +3855,19 @@ qint64 squirrel::FindIntervention(QString subjectID, QString interventionName, Q
  * @brief Find an observation by subject ID, name, and start date
  * @param subjectID the subject's ID string
  * @param observationName the observation name
- * @param dateStart the start datetime of the observation
- * @return the ObservationRowID if found, or -1 if not found
+ * @param dateStart the start date of the observation, in any form PartialDate accepts
+ * @return the ObservationRowID of the first match (by sequence number), or -1 if not found
  */
-qint64 squirrel::FindObservation(QString subjectID, QString observationName, QDateTime dateStart) {
+qint64 squirrel::FindObservation(QString subjectID, QString observationName, QString dateStart) {
     qint64 rowid(-1);
     QSqlQuery q(QSqlDatabase::database(databaseUUID));
-    q.prepare("select ObservationRowID from Observation a left join Subject b on a.SubjectRowID = b.SubjectRowID where a.ObservationName = :ObservationName and b.ID = :SubjectID and a.DateStart = :DateStart");
+    /* dates are stored in PartialDate's canonical form. Names and dates need not
+       be unique (two year-only dates in the same year), so the first by
+       sequence number is returned */
+    q.prepare("select ObservationRowID from Observation a left join Subject b on a.SubjectRowID = b.SubjectRowID where a.ObservationName = :ObservationName and b.ID = :SubjectID and a.DateStart = :DateStart order by a.SequenceNumber limit 1");
     q.bindValue(":ObservationName", observationName);
     q.bindValue(":SubjectID", subjectID);
-    /* bind the QDateTime itself, so it is formatted the same way as when the object was stored */
-    q.bindValue(":DateStart", dateStart);
+    q.bindValue(":DateStart", PartialDate::Normalize(dateStart));
     utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
     if (q.next()) {
         rowid = q.value("ObservationRowID").toLongLong();

@@ -24,6 +24,7 @@
 #ifndef SQUIRRELGROUPANALYSIS_H
 #define SQUIRRELGROUPANALYSIS_H
 #include <QtSql>
+#include "partialdate.h"
 #include <QString>
 #include <QDateTime>
 #include <QJsonObject>
@@ -52,7 +53,8 @@ public:
 
     /* JSON elements */
     QString GroupAnalysisName;  /*!< name of the group analysis */
-    QDateTime DateTime;         /*!< datetime of the group analysis */
+
+    /* dates and datetimes are QStrings in PartialDate's canonical form (see partialdate.h) */    QString   DateTime;         /*!< datetime of the group analysis */
     QString Description;        /*!< description of the group analysis */
     QString Notes;              /*!< notes about the group analysis */
     qint64 FileCount = 0;       /*!< number of files in the analysis */

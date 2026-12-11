@@ -43,7 +43,7 @@ squirrelStudy::squirrelStudy(QString dbID)
     removed = false;
 
     AgeAtStudy = 0.0;
-    DateTime = QDateTime::currentDateTime();
+    DateTime = PartialDate::Now().ToString();
     DayNumber = 0;
     Height = 0.0;
     Modality = "UNKNOWN";
@@ -65,7 +65,7 @@ void squirrelStudy::Populate(const QSqlQuery &q) {
     objectID       = q.value("StudyRowID").toLongLong();
     subjectRowID   = q.value("SubjectRowID").toLongLong();
     AgeAtStudy     = q.value("Age").toDouble();
-    DateTime       = q.value("Datetime").toDateTime();
+    DateTime       = PartialDate::Normalize(q.value("Datetime").toString());
     DayNumber      = q.value("DayNumber").toInt();
     Description    = q.value("Description").toString();
     Equipment      = q.value("Equipment").toString();
@@ -136,10 +136,9 @@ bool squirrelStudy::Validate() {
     if (Weight < 0.0)
         m << QString("Weight [%1] is invalid. Must be 0 or greater").arg(Weight);
 
-    /* a datetime holding a value that isn't a real date (a failed parse yields a null
-       QDateTime, which is allowed here and simply means 'no datetime') */
-    if (!DateTime.isNull() && !DateTime.isValid())
-        m << "Datetime is set, but is not a valid datetime";
+    /* empty means 'no datetime', which is allowed */
+    if (!PartialDate::IsValidString(DateTime))
+        m << QString("Datetime [%1] is not a valid datetime").arg(DateTime);
 
     /* SequenceNumber is deliberately not checked: it is -1 until the subject is
        resequenced, which happens after the study is stored.
@@ -399,7 +398,7 @@ QString squirrelStudy::PrintStudy(PrintFormat p) {
         s += QString("\t%1").arg(AgeAtStudy);
         s += QString("\t%1").arg(Description);
         s += QString("\t%1").arg(Modality);
-        s += QString("\t%1").arg(DateTime.toString("yyyy-MM-dd HH:mm:ss"));
+        s += QString("\t%1").arg(DateTime);
         str += utils::Print(s);
     }
     else if (p == FullList) {
@@ -412,7 +411,7 @@ QString squirrelStudy::PrintStudy(PrintFormat p) {
         s += QString("\t%1").arg(Height);
         s += QString("\t%1").arg(Modality);
         s += QString("\t%1").arg(Notes);
-        s += QString("\t%1").arg(DateTime.toString("yyyy-MM-dd HH:mm:ss"));
+        s += QString("\t%1").arg(DateTime);
         s += QString("\t%1").arg(StudyNumber);
         s += QString("\t%1").arg(StudyUID);
         s += QString("\t%1").arg(TimePoint);
@@ -434,7 +433,7 @@ QString squirrelStudy::PrintStudy(PrintFormat p) {
         str += utils::Print(QString("\t\t\tHeight: %1 m").arg(Height));
         str += utils::Print(QString("\t\t\tModality: %1").arg(Modality));
         str += utils::Print(QString("\t\t\tNotes: %1").arg(Notes));
-        str += utils::Print(QString("\t\t\tStudyDatetime: %1").arg(DateTime.toString("yyyy-MM-dd HH:mm:ss")));
+        str += utils::Print(QString("\t\t\tStudyDatetime: %1").arg(DateTime));
         str += utils::Print(QString("\t\t\tStudyNumber: %1").arg(StudyNumber));
         str += utils::Print(QString("\t\t\tStudyRowID: %1").arg(objectID));
         str += utils::Print(QString("\t\t\tStudyUID: %1").arg(StudyUID));
@@ -458,7 +457,7 @@ QString squirrelStudy::PrintStudy(PrintFormat p) {
 QString squirrelStudy::PrintTree(bool isLast) {
     QString str;
 
-    QString dateTime = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+    QString dateTime = DateTime;
     if (dateTime == "")
         dateTime = "(blankDateTime)";
 
@@ -502,7 +501,7 @@ QJsonObject squirrelStudy::ToJSON() {
     json["Height"] = Height;
     json["Modality"] = Modality;
     json["Notes"] = Notes;
-    json["StudyDatetime"] = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+    json["StudyDatetime"] = DateTime;
     json["StudyNumber"] = StudyNumber;
     json["StudyUID"] = StudyUID;
     json["TimePoint"] = TimePoint;
@@ -675,12 +674,12 @@ QHash<QString, QString> squirrelStudy::GetData(DatasetType d) {
             data["Study.AgeAtStudy"] = QString("%1").arg(AgeAtStudy);
             data["Study.Description"] = Description;
             data["Study.Modality"] = Modality;
-            data["Study.DateTime"] = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+            data["Study.DateTime"] = DateTime;
             data["Study.Number"] = QString("%1").arg(StudyNumber);
             break;
         case DatasetFull:
             data["Study.AgeAtStudy"] = QString("%1").arg(AgeAtStudy);
-            data["Study.DateTime"] = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+            data["Study.DateTime"] = DateTime;
             data["Study.DayNumber"] = QString("%1").arg(DayNumber);
             data["Study.Description"] = Description;
             data["Study.Equipment"] = Equipment;

@@ -24,6 +24,7 @@
 #ifndef SQUIRRELANALYSIS_H
 #define SQUIRRELANALYSIS_H
 #include <QtSql>
+#include "partialdate.h"
 #include <QString>
 #include <QDateTime>
 #include <QJsonObject>
@@ -61,10 +62,11 @@ public:
     int parentStudySeqNum = -1;    /*!< cached parent study sequence number */
 
     /* JSON variables */
-    QDateTime DateClusterEnd;   /*!< datetime the analysis finished running on the cluster */
-    QDateTime DateClusterStart; /*!< datetime the analysis started running on the cluster */
-    QDateTime DateEnd;          /*!< datetime the analysis ended */
-    QDateTime DateStart;        /*!< datetime the analysis was started, includes the setup time */
+
+    /* dates and datetimes are QStrings in PartialDate's canonical form (see partialdate.h) */    QString   DateClusterEnd;   /*!< datetime the analysis finished running on the cluster */
+    QString   DateClusterStart; /*!< datetime the analysis started running on the cluster */
+    QString   DateEnd;          /*!< datetime the analysis ended */
+    QString   DateStart;        /*!< datetime the analysis was started, includes the setup time */
     QString AnalysisName;       /*!< name of this analysis, usually same as the pipeline name */
     QString Hostname;           /*!< hostname on which the analysis was run */
     QString StatusMessage;        /*!< if the analysis had a status message, the last would be stored here */

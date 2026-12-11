@@ -50,9 +50,10 @@ bool info::DisplayInfo(QString packagePath, const infoQuery &query, QString &m) 
     sqrl->SetFileMode(FileMode::ExistingPackage);
     /* params are only loaded by a full read */
     sqrl->SetQuickRead(query.object != Params);
-    sqrl->Read();
-    if (!sqrl->IsValid()) {
-        utils::Print("Squirrel library has not loaded correctly. See error messages above");
+    /* Read() fails without changing IsValid() when the package itself is
+       unreadable, so check both */
+    if (!sqrl->Read() || !sqrl->IsValid()) {
+        utils::Print("Unable to read squirrel package. See error messages above");
         delete sqrl;
         return true;
     }

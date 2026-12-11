@@ -194,6 +194,7 @@ static const std::vector<CmdSpec> &CommandTable() {
             { "startnum", "num", "(renumber) starting number (default: 1)" },
             { "prefix", "string", "(renumber) prefix for new subject IDs" },
             { "random", nullptr, "(renumber) assign new IDs in random order" },
+            { "phidates", "year|remove", "(removephi) keep only the year of patient dates (default), or blank them" },
             { "yes", nullptr, "Do not ask for confirmation (also -y)" } },
           { "modify --operation update --object subject --objectid S1234 --objectdata 'Sex=F'",
             "modify --operation add --object series --subjectid S1234 --studynum 1 --objectdata 'SeriesNumber=3' --datapath /dicom/",
@@ -1161,6 +1162,8 @@ int explore::Run(const QString &packagePath) {
             mod.renumberPrefix = a.value("prefix");
             mod.renumberRandomize = a.has("random");
             mod.recursive = a.has("recursive");
+            if (a.has("phidates"))
+                mod.phiDates = a.value("phidates").toLower();
 
             /* captures only Run()-lifetime names by reference: this may run
                later, from the confirmation prompt */

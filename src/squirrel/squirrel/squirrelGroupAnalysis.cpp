@@ -61,7 +61,7 @@ bool squirrelGroupAnalysis::Get() {
         Size = q.value("Size").toLongLong();
         Description = q.value("Description").toString();
         Notes = q.value("Notes").toString();
-        DateTime = q.value("Datetime").toDateTime();
+        DateTime = PartialDate::Normalize(q.value("Datetime").toString());
         virtualPath = q.value("VirtualPath").toString();
 
         /* get any staged files */
@@ -141,7 +141,7 @@ QJsonObject squirrelGroupAnalysis::ToJSON() {
     QJsonObject json;
 
     json["GroupAnalysisName"] = GroupAnalysisName;
-    json["Datetime"] = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+    json["Datetime"] = DateTime;
     json["Description"] = Description;
     json["Notes"] = Notes;
     json["FileCount"] = FileCount;
@@ -165,7 +165,7 @@ QHash<QString, QString> squirrelGroupAnalysis::GetData(DatasetType d) {
 
     data["GroupAnalysis.GroupAnalysisName"] = GroupAnalysisName;
     if (d == DatasetBasic || d == DatasetFull) {
-        data["GroupAnalysis.Datetime"] = DateTime.toString("yyyy-MM-dd HH:mm:ss");
+        data["GroupAnalysis.Datetime"] = DateTime;
         data["GroupAnalysis.Description"] = Description;
         data["GroupAnalysis.FileCount"] = QString("%1").arg(FileCount);
         data["GroupAnalysis.Size"] = QString("%1").arg(Size);
@@ -190,7 +190,7 @@ QString squirrelGroupAnalysis::PrintGroupAnalysis() {
 
     str += utils::Print("\t----- GROUPANALYSIS ------");
     str += utils::Print(QString("\tGroupAnalysisName: %1").arg(GroupAnalysisName));
-    str += utils::Print(QString("\tDatetime: %1").arg(DateTime.toString("yyyy-MM-dd HH:mm:ss")));
+    str += utils::Print(QString("\tDatetime: %1").arg(DateTime));
     str += utils::Print(QString("\tDescription: %1").arg(Description));
     str += utils::Print(QString("\tNotes: %1").arg(Notes));
     str += utils::Print(QString("\tFileCount: %1").arg(FileCount));

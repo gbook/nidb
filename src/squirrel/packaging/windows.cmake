@@ -1,13 +1,19 @@
 # ------------------------------------------------------------------------------
-# Windows installer (.msi) for squirrel-gui and the squirrel CLI
+# Windows installer (.msi) and portable .zip for squirrel-gui and the squirrel CLI
 # ------------------------------------------------------------------------------
-# Included from ../CMakeLists.txt on Windows. Needs the WiX Toolset v3.14
+# Included from ../CMakeLists.txt on Windows. The .msi needs the WiX Toolset v3.14
 # (https://wixtoolset.org, candle.exe/light.exe on PATH or WIX env var set).
 #
 #   cmake -S src -B build -DCMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64
 #   cmake --build build --config Release
 #   cd build
 #   cpack -C Release            ->  squirrel_<version>_Windows-x64.msi
+#                                   squirrel_<version>_Windows-x64-portable.zip
+#   cpack -C Release -G ZIP     ->  only the .zip (no WiX needed)
+#
+# Both hold the same files. The .zip is the standalone version: unzip anywhere
+# and run bin/squirrel-gui.exe (or bin/squirrel.exe), no admin rights needed.
+# It does not add shortcuts, the .sqrl association or the PATH entry.
 #
 # What goes into <install>/bin:
 #   squirrel-gui.exe, squirrel.exe
@@ -16,7 +22,7 @@
 #   7z.dll (SQUIRREL_7ZIP_DLL, taken from an installed 64-bit 7-Zip)
 #   MSVC runtime DLLs (InstallRequiredSystemLibraries)
 #
-# The installer adds Start Menu and desktop shortcuts, associates .sqrl files
+# The .msi adds Start Menu and desktop shortcuts, associates .sqrl files
 # with squirrel-gui, and appends <install>/bin to the system PATH so the CLI can
 # be run from any terminal (see wix-patch.xml).
 # ------------------------------------------------------------------------------
@@ -88,8 +94,10 @@ include(InstallRequiredSystemLibraries)
 configure_file("${PROJECT_SOURCE_DIR}/../LICENSE" "${CMAKE_BINARY_DIR}/LICENSE.txt" COPYONLY)
 install(FILES "${CMAKE_BINARY_DIR}/LICENSE.txt" DESTINATION . COMPONENT squirrel)
 
-# ----- CPack / WiX --------------------------------------------------------------------
-set(CPACK_GENERATOR "WIX")
+# ----- CPack / WiX + ZIP --------------------------------------------------------------
+set(CPACK_GENERATOR "WIX;ZIP")
+# Per-generator settings (the .zip's file name).
+set(CPACK_PROJECT_CONFIG_FILE "${SQUIRREL_PACKAGING_DIR}/cpack-options.cmake")
 # Package only the 'squirrel' component above. bit7z's own install rules (its
 # headers and static library) are not wanted in the installer.
 set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};squirrel;squirrel;/")

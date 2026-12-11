@@ -194,18 +194,18 @@ public:
         else Bad(keys, s, "true or false");
     }
 
-    void Set(QDateTime &v, QStringList keys) {
+    /* dates and datetimes (QStrings in PartialDate's canonical form). Accepts
+       partial dates (1990, 1990-05, 1990-05-00) and ISO 8601. dateOnly drops any time */
+    void SetDate(QString &v, QStringList keys, bool dateOnly = false) {
         if (!Has(keys)) return;
         QString s = String(keys);
-        QDateTime x = s.isEmpty() ? QDateTime() : utils::StringToDatetime(s);
-        if (s.isEmpty() || x.isValid()) v = x; else Bad(keys, s, "a datetime, YYYY-MM-DD HH:MI:SS");
-    }
-
-    void Set(QDate &v, QStringList keys) {
-        if (!Has(keys)) return;
-        QString s = String(keys);
-        QDate x = s.isEmpty() ? QDate() : utils::StringToDatetime(s).date();
-        if (s.isEmpty() || x.isValid()) v = x; else Bad(keys, s, "a date, YYYY-MM-DD");
+        bool ok = true;
+        PartialDate x = PartialDate::FromString(s, &ok);
+        if (!ok) {
+            Bad(keys, s, dateOnly ? "a date: YYYY-MM-DD, YYYY-MM or YYYY" : "a date or datetime: YYYY-MM-DD HH:MI:SS, YYYY-MM-DD, YYYY-MM or YYYY");
+            return;
+        }
+        v = (dateOnly ? x.WithoutTime() : x).ToString();
     }
 
     /* true if any keys have not been used yet */
@@ -264,7 +264,7 @@ static void ApplyPackage(objectData &d, squirrel *s) {
 static void ApplySubject(objectData &d, squirrelSubject &s) {
     d.Set(s.ID, {"SubjectID", "ID"});
     d.Set(s.AlternateIDs, {"AlternateIDs"});
-    d.Set(s.DateOfBirth, {"DateOfBirth"});
+    d.SetDate(s.DateOfBirth, {"DateOfBirth"}, true);
     d.Set(s.EnrollmentGroup, {"EnrollmentGroup"});
     d.Set(s.EnrollmentStatus, {"EnrollmentStatus"});
     d.Set(s.Ethnicity1, {"Ethnicity1"});
@@ -277,7 +277,7 @@ static void ApplySubject(objectData &d, squirrelSubject &s) {
 
 static void ApplyStudy(objectData &d, squirrelStudy &s) {
     d.Set(s.AgeAtStudy, {"AgeAtStudy"});
-    d.Set(s.DateTime, {"StudyDatetime", "Datetime"});
+    d.SetDate(s.DateTime, {"StudyDatetime", "Datetime"});
     d.Set(s.DayNumber, {"DayNumber"});
     d.Set(s.Description, {"Description"});
     d.Set(s.Equipment, {"Equipment"});
@@ -301,17 +301,17 @@ static void ApplySeries(objectData &d, squirrelSeries &s) {
     d.Set(s.Description, {"Description"});
     d.Set(s.Protocol, {"Protocol"});
     d.Set(s.Run, {"Run"});
-    d.Set(s.DateTime, {"SeriesDatetime", "Datetime"});
+    d.SetDate(s.DateTime, {"SeriesDatetime", "Datetime"});
     d.Set(s.SeriesNumber, {"SeriesNumber"});
     d.Set(s.SeriesUID, {"SeriesUID"});
 }
 
 static void ApplyAnalysis(objectData &d, squirrelAnalysis &a) {
     d.Set(a.AnalysisName, {"AnalysisName"});
-    d.Set(a.DateClusterEnd, {"DateClusterEnd"});
-    d.Set(a.DateClusterStart, {"DateClusterStart"});
-    d.Set(a.DateEnd, {"DateEnd"});
-    d.Set(a.DateStart, {"DateStart"});
+    d.SetDate(a.DateClusterEnd, {"DateClusterEnd"});
+    d.SetDate(a.DateClusterStart, {"DateClusterStart"});
+    d.SetDate(a.DateEnd, {"DateEnd"});
+    d.SetDate(a.DateStart, {"DateStart"});
     d.Set(a.Hostname, {"Hostname"});
     d.Set(a.PipelineName, {"PipelineName"});
     d.Set(a.PipelineVersion, {"PipelineVersion"});
@@ -324,11 +324,11 @@ static void ApplyAnalysis(objectData &d, squirrelAnalysis &a) {
 }
 
 static void ApplyObservation(objectData &d, squirrelObservation &o) {
-    d.Set(o.DateEnd, {"DateEnd"});
-    d.Set(o.DateRecordCreate, {"DateRecordCreate"});
-    d.Set(o.DateRecordEntry, {"DateRecordEntry"});
-    d.Set(o.DateRecordModify, {"DateRecordModify"});
-    d.Set(o.DateStart, {"DateStart"});
+    d.SetDate(o.DateEnd, {"DateEnd"});
+    d.SetDate(o.DateRecordCreate, {"DateRecordCreate"});
+    d.SetDate(o.DateRecordEntry, {"DateRecordEntry"});
+    d.SetDate(o.DateRecordModify, {"DateRecordModify"});
+    d.SetDate(o.DateStart, {"DateStart"});
     d.Set(o.Description, {"Description"});
     d.Set(o.Duration, {"Duration"});
     d.Set(o.InstrumentName, {"InstrumentName"});
@@ -341,11 +341,11 @@ static void ApplyObservation(objectData &d, squirrelObservation &o) {
 
 static void ApplyIntervention(objectData &d, squirrelIntervention &i) {
     d.Set(i.AdministrationRoute, {"AdministrationRoute"});
-    d.Set(i.DateEnd, {"DateInterventionEnd", "DateEnd"});
-    d.Set(i.DateRecordCreate, {"DateRecordCreate"});
-    d.Set(i.DateRecordEntry, {"DateRecordEntry"});
-    d.Set(i.DateRecordModify, {"DateRecordModify"});
-    d.Set(i.DateStart, {"DateInterventionStart", "DateStart"});
+    d.SetDate(i.DateEnd, {"DateInterventionEnd", "DateEnd"});
+    d.SetDate(i.DateRecordCreate, {"DateRecordCreate"});
+    d.SetDate(i.DateRecordEntry, {"DateRecordEntry"});
+    d.SetDate(i.DateRecordModify, {"DateRecordModify"});
+    d.SetDate(i.DateStart, {"DateInterventionStart", "DateStart"});
     d.Set(i.Description, {"Description"});
     d.Set(i.DoseAmount, {"DoseAmount"});
     d.Set(i.DoseFrequency, {"DoseFrequency"});
@@ -379,7 +379,7 @@ static void ApplyPipeline(objectData &d, squirrelPipeline &p) {
     d.Set(p.flags.SetupUseTempDirectory, {"FlagSetupUseTempDirectory", "SetupUseTempDirectory"});
     d.Set(p.PipelineAnalysisLevel, {"PipelineAnalysisLevel"});
     d.Set(p.PipelineCompleteFiles, {"PipelineCompleteFiles"});
-    d.Set(p.PipelineCreateDate, {"PipelineCreateDate"});
+    d.SetDate(p.PipelineCreateDate, {"PipelineCreateDate"});
     d.Set(p.PipelineDescription, {"PipelineDescription"});
     d.Set(p.PipelineDirectory, {"PipelineDirectory"});
     d.Set(p.PipelineDirectoryStructure, {"PipelineDirectoryStructure"});
@@ -401,7 +401,7 @@ static void ApplyPipeline(objectData &d, squirrelPipeline &p) {
 
 static void ApplyGroupAnalysis(objectData &d, squirrelGroupAnalysis &g) {
     d.Set(g.GroupAnalysisName, {"GroupAnalysisName"});
-    d.Set(g.DateTime, {"Datetime", "DateTime"});
+    d.SetDate(g.DateTime, {"Datetime", "DateTime"});
     d.Set(g.Description, {"Description"});
     d.Set(g.Notes, {"Notes"});
 }
@@ -499,10 +499,15 @@ static qint64 FindObservationOrIntervention(squirrel *sqrl, const modification &
         m = QString("%1 not specified. Use --objectid <%2> and --objectdate <DateStart>").arg(what).arg(nameKeys.first());
         return -1;
     }
-    QDateTime dateStart = utils::StringToDatetime(date);
+    bool dateOk = true;
+    const QString dateStart = PartialDate::Normalize(date, &dateOk);
+    if (!dateOk) {
+        m = QString("DateStart [%1] is not a valid date").arg(date);
+        return -1;
+    }
     qint64 rowID = isObservation ? sqrl->FindObservation(mod.subjectID, name, dateStart) : sqrl->FindIntervention(mod.subjectID, name, dateStart);
     if (rowID < 0)
-        m = QString("%1 [%2] with DateStart [%3] not found for subject [%4]").arg(what).arg(name).arg(dateStart.toString("yyyy-MM-dd HH:mm:ss")).arg(mod.subjectID);
+        m = QString("%1 [%2] with DateStart [%3] not found for subject [%4]").arg(what).arg(name).arg(dateStart).arg(mod.subjectID);
     return rowID;
 }
 
@@ -562,7 +567,7 @@ static bool ImportRows(squirrel *sqrl, const modification &mod, QString &done, Q
         if (mod.object == Observation) {
             squirrelObservation o(sqrl->GetDatabaseUUID());
             ApplyObservation(rd, o);
-            if (o.ObservationName.isEmpty() || !o.DateStart.isValid()) {
+            if (o.ObservationName.isEmpty() || o.DateStart.isEmpty()) {
                 m = QString("Row %1: ObservationName and DateStart are required").arg(r + 2);
                 return false;
             }
@@ -573,7 +578,7 @@ static bool ImportRows(squirrel *sqrl, const modification &mod, QString &done, Q
         else {
             squirrelIntervention i(sqrl->GetDatabaseUUID());
             ApplyIntervention(rd, i);
-            if (i.InterventionName.isEmpty() || !i.DateStart.isValid()) {
+            if (i.InterventionName.isEmpty() || i.DateStart.isEmpty()) {
                 m = QString("Row %1: InterventionName and DateStart are required").arg(r + 2);
                 return false;
             }
@@ -678,8 +683,9 @@ static bool AddToPackage(squirrel *sqrl, const modification &mod, objectData &d,
         if (mod.object == Observation) {
             squirrelObservation o(db);
             ApplyObservation(d, o);
-            if (o.ObservationName.isEmpty() || !o.DateStart.isValid()) { m = "ObservationName and DateStart are required"; return false; }
-            if (sqrl->FindObservation(mod.subjectID, o.ObservationName, o.DateStart) >= 0) { m = QString("Observation [%1] with DateStart [%2] already exists for subject [%3]").arg(o.ObservationName).arg(o.DateStart.toString("yyyy-MM-dd HH:mm:ss")).arg(mod.subjectID); return false; }
+            if (o.ObservationName.isEmpty() || o.DateStart.isEmpty()) { m = "ObservationName and DateStart are required"; return false; }
+            /* a name and full date already present is a duplicate; partial (anonymized) dates can legitimately repeat */
+            if (PartialDate::FromString(o.DateStart).IsFullDate() && sqrl->FindObservation(mod.subjectID, o.ObservationName, o.DateStart) >= 0) { m = QString("Observation [%1] with DateStart [%2] already exists for subject [%3]").arg(o.ObservationName).arg(o.DateStart).arg(mod.subjectID); return false; }
             o.subjectRowID = subjectRowID;
             o.Store();
             done = QString("Added observation [%1] to subject [%2]").arg(o.ObservationName).arg(mod.subjectID);
@@ -687,8 +693,8 @@ static bool AddToPackage(squirrel *sqrl, const modification &mod, objectData &d,
         else {
             squirrelIntervention i(db);
             ApplyIntervention(d, i);
-            if (i.InterventionName.isEmpty() || !i.DateStart.isValid()) { m = "InterventionName and DateStart are required"; return false; }
-            if (sqrl->FindIntervention(mod.subjectID, i.InterventionName, i.DateStart) >= 0) { m = QString("Intervention [%1] with DateStart [%2] already exists for subject [%3]").arg(i.InterventionName).arg(i.DateStart.toString("yyyy-MM-dd HH:mm:ss")).arg(mod.subjectID); return false; }
+            if (i.InterventionName.isEmpty() || i.DateStart.isEmpty()) { m = "InterventionName and DateStart are required"; return false; }
+            if (PartialDate::FromString(i.DateStart).IsFullDate() && sqrl->FindIntervention(mod.subjectID, i.InterventionName, i.DateStart) >= 0) { m = QString("Intervention [%1] with DateStart [%2] already exists for subject [%3]").arg(i.InterventionName).arg(i.DateStart).arg(mod.subjectID); return false; }
             i.subjectRowID = subjectRowID;
             i.Store();
             done = QString("Added intervention [%1] to subject [%2]").arg(i.InterventionName).arg(mod.subjectID);
@@ -1096,7 +1102,7 @@ static bool UpdateInPackage(squirrel *sqrl, const modification &mod, objectData 
         o.SetObjectID(rowID);
         if (!o.Get()) { m = "Unable to load observation"; return false; }
         ApplyObservation(d, o);
-        if (o.ObservationName.isEmpty() || !o.DateStart.isValid()) { m = "ObservationName and DateStart cannot be blank"; return false; }
+        if (o.ObservationName.isEmpty() || o.DateStart.isEmpty()) { m = "ObservationName and DateStart cannot be blank"; return false; }
         o.Store();
         done = QString("Updated observation [%1]").arg(o.ObservationName);
         return true;
@@ -1108,7 +1114,7 @@ static bool UpdateInPackage(squirrel *sqrl, const modification &mod, objectData 
         i.SetObjectID(rowID);
         if (!i.Get()) { m = "Unable to load intervention"; return false; }
         ApplyIntervention(d, i);
-        if (i.InterventionName.isEmpty() || !i.DateStart.isValid()) { m = "InterventionName and DateStart cannot be blank"; return false; }
+        if (i.InterventionName.isEmpty() || i.DateStart.isEmpty()) { m = "InterventionName and DateStart cannot be blank"; return false; }
         i.Store();
         done = QString("Updated intervention [%1]").arg(i.InterventionName);
         return true;
@@ -1203,6 +1209,7 @@ static bool UpdateInPackage(squirrel *sqrl, const modification &mod, objectData 
  */
 bool modify::UpdateObject(QString packagePath, const modification &mod, QString &m) {
 
+    /* report a malformed --objectdata before spending time reading the package */
     objectData d;
     if (!d.Parse(mod.objectData, m))
         return false;
@@ -1216,10 +1223,43 @@ bool modify::UpdateObject(QString packagePath, const modification &mod, QString 
         delete sqrl;
         return false;
     }
+    QString done;
+    bool ok = UpdateObjectInPackage(sqrl, mod, done, m);
+    delete sqrl;
+
+    if (ok)
+        utils::Print(done);
+    return ok;
+}
+
+
+/* ---------------------------------------------------------------------------- */
+/* ----- UpdateObjectInPackage ------------------------------------------------ */
+/* ---------------------------------------------------------------------------- */
+/**
+ * @brief Update fields of an existing object in a package that is already open,
+ * and write the package. This is UpdateObject() without opening the package, so
+ * a program that keeps a package open (such as squirrel-gui) gets the same
+ * checks and behavior as the command line.
+ *
+ * If this returns false, sqrl's in-memory data may no longer match the package
+ * file (the object may have been stored before a later step failed). The caller
+ * should Read() the package again before using sqrl.
+ * @param sqrl an open package, from Read()
+ * @param mod struct containing all operation parameters (mod.objectData holds the changed variables)
+ * @param done output description of what was updated
+ * @param m output message describing the failure
+ * @return true if successful
+ */
+bool modify::UpdateObjectInPackage(squirrel *sqrl, const modification &mod, QString &done, QString &m) {
+
+    objectData d;
+    if (!d.Parse(mod.objectData, m))
+        return false;
+
     /* changing an ID, number, or name changes the object's directory */
     QHash<QString, QString> dataPaths = sqrl->GetDataPaths();
 
-    QString done;
     bool ok = UpdateInPackage(sqrl, mod, d, done, m);
     if (ok)
         ok = d.Check(squirrel::ObjectTypeToString(mod.object).toLower(), m);
@@ -1232,10 +1272,6 @@ bool modify::UpdateObject(QString packagePath, const modification &mod, QString 
         m = "Unable to write updated squirrel package";
         ok = false;
     }
-    delete sqrl;
-
-    if (ok)
-        utils::Print(done);
     return ok;
 }
 
@@ -1492,15 +1528,28 @@ bool modify::EmbedDatabase(QString packagePath, const modification &mod, QString
 /* ----- RemovePHI -------------------------------------------------------------- */
 /* ---------------------------------------------------------------------------- */
 /**
- * @brief Remove all protected health information (dates, birthdates) from a squirrel package
+ * @brief Remove protected health information (patient dates) from a squirrel package
+ *
+ * Patient dates are the date of birth, study and series datetimes (dates of
+ * service), and every date on observations and interventions (their record
+ * dates usually give away the visit date). Processing dates (analyses,
+ * pipelines, group analyses, the package itself) are not about a patient and
+ * are kept. With mod.phiDates "year" (the default) each patient date keeps
+ * only its year and loses its time (HIPAA Safe Harbor); with "remove" it is
+ * blanked.
  * @param packagePath path to the squirrel package file
- * @param mod struct containing all operation parameters
+ * @param mod struct containing all operation parameters (phiDates)
  * @param m output message describing success or failure
  * @return true if successful
  */
 bool modify::RemovePHI(QString packagePath, const modification &mod, QString &m) {
 
-    Q_UNUSED(mod);
+    const QString phiDates = mod.phiDates.isEmpty() ? QString("year") : mod.phiDates;
+    if ((phiDates != "year") && (phiDates != "remove")) {
+        m = QString("Invalid --phidates [%1]. Use year or remove").arg(phiDates);
+        return false;
+    }
+    const bool yearOnly = (phiDates == "year");
 
     squirrel *sqrl = new squirrel();
     sqrl->SetFileMode(FileMode::ExistingPackage);
@@ -1517,39 +1566,48 @@ bool modify::RemovePHI(QString packagePath, const modification &mod, QString &m)
         return false;
     }
 
-    QSqlQuery q(QSqlDatabase::database(sqrl->GetDatabaseUUID()));
+    /* table -> its key column and patient date columns */
+    const QList<QPair<QString, QStringList>> tables{
+        {"Subject", {"SubjectRowID", "DateOfBirth"}},
+        {"Study", {"StudyRowID", "Datetime"}},
+        {"Series", {"SeriesRowID", "Datetime"}},
+        {"Observation", {"ObservationRowID", "DateStart", "DateEnd", "DateRecordCreate", "DateRecordEntry", "DateRecordModify"}},
+        {"Intervention", {"InterventionRowID", "DateStart", "DateEnd", "DateRecordCreate", "DateRecordEntry", "DateRecordModify"}}};
 
-    /* alphabetically by table ... */
+    /* row by row through PartialDate, so every stored form (including old ones)
+       reduces the same way */
+    QSqlDatabase db = QSqlDatabase::database(sqrl->GetDatabaseUUID());
+    db.transaction();
+    for (const auto &t : tables) {
+        const QString table = t.first;
+        const QString key = t.second.first();
+        const QStringList cols = t.second.mid(1);
 
-    /* remove intervention dates */
-    q.prepare("update Intervention set DateStart = '0000-00-00 00:00:00', DateEnd = '0000-00-00 00:00:00', DateRecordCreate = '0000-00-00 00:00:00', DateRecordEntry = '0000-00-00 00:00:00', DateRecordModify = '0000-00-00 00:00:00'");
-    utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-    sqrl->Log("Removed intervention dates");
+        QStringList sets;
+        for (const QString &c : cols)
+            sets << QString("%1 = :%1").arg(c);
+        QSqlQuery sel(db), upd(db);
+        sel.prepare(QString("select %1, %2 from %3").arg(key, cols.join(", "), table));
+        upd.prepare(QString("update %1 set %2 where %3 = :id").arg(table, sets.join(", "), key));
+        utils::SQLQuery(sel, __FUNCTION__, __FILE__, __LINE__);
+        int rows = 0;
+        while (sel.next()) {
+            for (const QString &c : cols)
+                upd.bindValue(":" + c, yearOnly ? PartialDate::FromString(sel.value(c).toString()).YearOnly().ToString() : QString());
+            upd.bindValue(":id", sel.value(key));
+            utils::SQLQuery(upd, __FUNCTION__, __FILE__, __LINE__);
+            rows++;
+        }
+        sqrl->Log(QString("%1 %2 dates (%3 rows)").arg(yearOnly ? "Kept only the year of" : "Removed").arg(table.toLower()).arg(rows));
+    }
+    db.commit();
 
-    /* remove observation dates */
-    q.prepare("update Observation set DateStart = '0000-00-00 00:00:00', DateEnd = '0000-00-00 00:00:00', DateRecordCreate = '0000-00-00 00:00:00', DateRecordEntry = '0000-00-00 00:00:00', DateRecordModify = '0000-00-00 00:00:00'");
-    utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-    sqrl->Log("Removed observation dates");
-
-    /* remove series datetime */
-    q.prepare("update Series set Datetime = '0000-00-00 00:00:00'");
-    utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-    sqrl->Log("Removed series dates");
-
-    /* remove study datetime */
-    q.prepare("update Study set Datetime = '0000-00-00 00:00:00'");
-    utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-    sqrl->Log("Removed study dates");
-
-    /* remove subject dateOfBirth */
-    q.prepare("update Subject set DateOfBirth = '0000-00-00'");
-    utils::SQLQuery(q, __FUNCTION__, __FILE__, __LINE__);
-    sqrl->Log("Removed subject birthdates");
-
-    sqrl->WriteUpdate();
+    const bool ok = sqrl->WriteUpdate();
+    if (!ok)
+        m = "Unable to write updated squirrel package";
 
     delete sqrl;
-    return true;
+    return ok;
 }
 
 
@@ -1695,7 +1753,7 @@ void modify::PrintVariables(ObjectType object) {
         data = {
             {"Variable","Type","Required","Description"},
             {"AlternateIDs","JSON array","","List of alternate IDs. Comma separated"},
-            {"DateOfBirth","date","*","Subject's date of birth. Used to calculate age-at-server. Can be YYYY-00-00 to store year only, or YYYY-MM-00 to store year and month only"},
+            {"DateOfBirth","date","*","Subject's date of birth. Used to calculate age-at-server. Can be YYYY (or YYYY-00-00) for year only, or YYYY-MM (or YYYY-MM-00) for year and month only. A time is dropped"},
             {"EnrollmentGroup","string","","Enrollment group within the project"},
             {"EnrollmentStatus","string","","Enrollment status within the project"},
             {"Ethnicity1","string","","NIH defined ethnicity: Usually hispanic, non-hispanic"},
@@ -1931,6 +1989,14 @@ void modify::PrintVariables(ObjectType object) {
         cout << endl;
     }
 
+    bool hasDates = false;
+    for (const auto &row : data)
+        if ((row[1] == "date") || (row[1] == "datetime"))
+            hasDates = true;
+    if (hasDates) {
+        cout << endl << "Dates: YYYY-MM-DD, or YYYY-MM or YYYY when only partly known (stored as YYYY-MM-00 and YYYY-00-00)." << endl
+             << "Datetimes: YYYY-MM-DD HH:MI:SS, with the time optional. ISO 8601 (2025-03-14T09:26:53) is also accepted." << endl;
+    }
 }
 
 
@@ -2207,8 +2273,11 @@ bool modify::MergePackages(QStringList inputPaths, QString outputPath, bool test
         }
 
         /* observations */
+        /* the same name and full date is a collision. Partial (anonymized) dates
+           can legitimately repeat, so those are always copied rather than risk
+           dropping distinct observations */
         for (const squirrelObservation &obs : src->GetObservationList(entry.srcSubjectRowID)) {
-            if (out->FindObservation(newSubj.ID, obs.ObservationName, obs.DateStart) >= 0) {
+            if (PartialDate::FromString(obs.DateStart).IsFullDate() && out->FindObservation(newSubj.ID, obs.ObservationName, obs.DateStart) >= 0) {
                 obsCollisions.append(QString("  Subject [%1] Observation [%2] (first-package wins)").arg(newSubj.ID).arg(obs.ObservationName));
                 continue;
             }
@@ -2221,7 +2290,7 @@ bool modify::MergePackages(QStringList inputPaths, QString outputPath, bool test
 
         /* interventions */
         for (const squirrelIntervention &intv : src->GetInterventionList(entry.srcSubjectRowID)) {
-            if (out->FindIntervention(newSubj.ID, intv.InterventionName, intv.DateStart) >= 0) {
+            if (PartialDate::FromString(intv.DateStart).IsFullDate() && out->FindIntervention(newSubj.ID, intv.InterventionName, intv.DateStart) >= 0) {
                 intvCollisions.append(QString("  Subject [%1] Intervention [%2] (first-package wins)").arg(newSubj.ID).arg(intv.InterventionName));
                 continue;
             }

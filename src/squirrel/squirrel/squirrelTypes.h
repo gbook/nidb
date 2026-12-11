@@ -56,6 +56,7 @@ struct modification {
     QString renumberPrefix;   /* (renumber operation) prefix string prepended to new subject IDs */
     bool renumberRandomize;   /* (renumber operation) true to randomize order before renumbering */
     bool recursive;           /* search dataPath recursively when it is a directory */
+    QString phiDates = "year"; /* (removephi operation) "year": keep only the year of patient dates; "remove": blank them */
 };
 
 #endif // SQUIRRELTYPES_H

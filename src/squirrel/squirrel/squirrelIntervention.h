@@ -23,6 +23,7 @@
 #ifndef SQUIRRELINTERVENTION_H
 #define SQUIRRELINTERVENTION_H
 #include <QtSql>
+#include "partialdate.h"
 #include <QDateTime>
 #include <QString>
 #include <QJsonObject>
@@ -57,11 +58,13 @@ public:
     qint64 subjectRowID = -1;        /*!< database row ID of the parent object */
 
     /* JSON elements */
-    QDateTime DateEnd;           /*!< Intervention end date */
-    QDateTime DateRecordCreate;  /*!< date the record was created */
-    QDateTime DateRecordEntry;   /*!< date the record was entered */
-    QDateTime DateRecordModify;  /*!< date the record was modified */
-    QDateTime DateStart;         /*!< Intervention start date (required) */
+
+    /* dates and datetimes are QStrings in PartialDate's canonical form (see partialdate.h) */    QString   DateEnd;           /*!< Intervention end date */
+    QString   DateRecordCreate;  /*!< date the record was created */
+    QString   DateRecordEntry;   /*!< date the record was entered */
+    QString   DateRecordModify;  /*!< date the record was modified */
+    QString   DateStart;         /*!< Intervention start date (required) */
+    int SequenceNumber = 0;     /*!< order within the subject, assigned when stored; identifies the row (names and dates need not be unique) */
     QString AdministrationRoute; /*!< Intervention delivery route (oral, IV, IM, etc) */
     QString Description;         /*!< longer description of the Intervention and dosing */
     QString DoseFrequency;       /*!< string representation of dose frequency, ie '2 tablets daily' */

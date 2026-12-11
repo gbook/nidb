@@ -2001,12 +2001,12 @@ bool archiveIO::ArchiveSquirrelPackage(UploadOptions options, QString file, QStr
                 QString subjectUID;
 
                 /* get or create subject */
-                if (GetSubject("patientid", subjectRowID, options.projectRowID, subject.ID, subject.ID, subject.Sex, subject.DateOfBirth.toString("yyyy-MM-dd"), subjectRowID, subjectUID)) {
+                if (GetSubject("patientid", subjectRowID, options.projectRowID, subject.ID, subject.ID, subject.Sex, subject.DateOfBirth, subjectRowID, subjectUID)) {
                     n->Debug(QString("Found existing subject UID [%1], subjectRowID [%2]").arg(subjectUID).arg(subjectRowID), __FUNCTION__);
                 }
                 else {
                     /* create subject */
-                    if (CreateSubject(subject.ID, subject.ID, subject.DateOfBirth.toString("yyyy-MM-dd"), subject.Sex, 0.0, 0.0, subjectRowID, subjectUID))
+                    if (CreateSubject(subject.ID, subject.ID, subject.DateOfBirth, subject.Sex, 0.0, 0.0, subjectRowID, subjectUID))
                         n->Log(QString("Successfully created subject with rowID [%1] and UID [%2]").arg(subjectRowID).arg(subjectUID), __FUNCTION__);
                     else
                         n->Log(QString("Error creating subject [%1]").arg(subject.ID), __FUNCTION__);
@@ -2023,12 +2023,12 @@ bool archiveIO::ArchiveSquirrelPackage(UploadOptions options, QString file, QStr
                     /* get or create study */
                     int studyRowID(-1);
                     int localStudyNumber(-1);
-                    if (GetStudy("modalitystudydate", studyRowID, enrollmentRowID, study.DateTime.toString("yyyy-MM-dd hh:mm:ss"), study.Modality, study.StudyUID, studyRowID, localStudyNumber)) {
+                    if (GetStudy("modalitystudydate", studyRowID, enrollmentRowID, PartialDate::FromString(study.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss"), study.Modality, study.StudyUID, studyRowID, localStudyNumber)) {
                         n->Debug(QString("Found existing subject UID [%1], subjectRowID [%2]").arg(subjectUID).arg(subjectRowID), __FUNCTION__);
                     }
                     else {
                         /* create study */
-                        if (CreateStudy(subjectRowID, enrollmentRowID, study.DateTime.toString("yyyy-MM-dd hh:mm:ss"), study.StudyUID, study.Modality, subject.ID, study.AgeAtStudy, study.Height, study.Weight, study.Description, "operator", "", study.Equipment, "", "", studyRowID, localStudyNumber))
+                        if (CreateStudy(subjectRowID, enrollmentRowID, PartialDate::FromString(study.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss"), study.StudyUID, study.Modality, subject.ID, study.AgeAtStudy, study.Height, study.Weight, study.Description, "operator", "", study.Equipment, "", "", studyRowID, localStudyNumber))
                             n->Log(QString("Successfully created subject with rowID [%1] and UID [%2]").arg(subjectRowID).arg(subjectUID), __FUNCTION__);
                         else
                             n->Log(QString("Error creating subject [%1]").arg(subject.ID), __FUNCTION__);
@@ -2050,7 +2050,7 @@ bool archiveIO::ArchiveSquirrelPackage(UploadOptions options, QString file, QStr
                         //performanceMetric perf;
                         QHash<QString, QString> tags;
                         tags["SeriesDescription"] = series.Description;
-                        tags["SeriesDateTime"] = series.DateTime.toString("yyyy-MM-dd hh:mm:ss");
+                        tags["SeriesDateTime"] = PartialDate::FromString(series.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss");
                         tags["ProtocolName"] = series.params["ProtocolName"];
                         tags["SequenceName"] = series.params["SequenceName"];
                         tags["RepetitionTime"] = series.params["RepetitionTime"];
@@ -3394,8 +3394,8 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
                 if (q2.size() > 0) {
                     while (q2.next()) {
                         squirrelObservation sqrlObservation(sqrl.GetDatabaseUUID());
-                        sqrlObservation.DateEnd = q2.value("observation_enddate").toDateTime();
-                        sqrlObservation.DateStart = q2.value("observation_startdate").toDateTime();
+                        sqrlObservation.DateEnd = PartialDate::FromDateTime(q2.value("observation_enddate").toDateTime()).ToString();
+                        sqrlObservation.DateStart = PartialDate::FromDateTime(q2.value("observation_startdate").toDateTime()).ToString();
                         sqrlObservation.InstrumentName = q2.value("instrument_name").toString();
                         sqrlObservation.ObservationName = q2.value("observation_name").toString();
                         sqrlObservation.Notes = q2.value("observation_notes").toString();
@@ -3407,9 +3407,9 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
                         //else { sqrlObservation.Value = q2.value("observation_valuenum").toString(); }
 
                         sqrlObservation.Duration = q2.value("observation_duration").toDouble();
-                        sqrlObservation.DateRecordEntry = q2.value("observation_entrydate").toDateTime();
-                        sqrlObservation.DateRecordCreate = q2.value("observation_createdate").toDateTime();
-                        sqrlObservation.DateRecordModify = q2.value("observation_modifydate").toDateTime();
+                        sqrlObservation.DateRecordEntry = PartialDate::FromDateTime(q2.value("observation_entrydate").toDateTime()).ToString();
+                        sqrlObservation.DateRecordCreate = PartialDate::FromDateTime(q2.value("observation_createdate").toDateTime()).ToString();
+                        sqrlObservation.DateRecordModify = PartialDate::FromDateTime(q2.value("observation_modifydate").toDateTime()).ToString();
                         sqrlObservation.subjectRowID = squirrelSubjectRowID;
                         sqrlObservation.Store();
                     }
@@ -3423,11 +3423,11 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
                     while (q2.next()) {
                         squirrelIntervention sqrlIntervention(sqrl.GetDatabaseUUID());
                         sqrlIntervention.AdministrationRoute = q2.value("administration_route").toString();
-                        sqrlIntervention.DateEnd = q2.value("enddate").toDateTime();
-                        sqrlIntervention.DateRecordCreate = q2.value("createdate").toDateTime();
-                        sqrlIntervention.DateRecordEntry = q2.value("entrydate").toDateTime();
-                        sqrlIntervention.DateRecordModify = q2.value("modifydate").toDateTime();
-                        sqrlIntervention.DateStart = q2.value("startdate").toDateTime();
+                        sqrlIntervention.DateEnd = PartialDate::FromDateTime(q2.value("enddate").toDateTime()).ToString();
+                        sqrlIntervention.DateRecordCreate = PartialDate::FromDateTime(q2.value("createdate").toDateTime()).ToString();
+                        sqrlIntervention.DateRecordEntry = PartialDate::FromDateTime(q2.value("entrydate").toDateTime()).ToString();
+                        sqrlIntervention.DateRecordModify = PartialDate::FromDateTime(q2.value("modifydate").toDateTime()).ToString();
+                        sqrlIntervention.DateStart = PartialDate::FromDateTime(q2.value("startdate").toDateTime()).ToString();
                         sqrlIntervention.DoseAmount = q2.value("doseamount").toDouble();
                         sqrlIntervention.DoseFrequency = q2.value("dosefrequency").toString();
                         sqrlIntervention.DoseKey = q2.value("dosekey").toString();
@@ -3514,6 +3514,42 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
     /* the squirrel object should be complete, so write it out */
     sqrl.SetWriteLog(false);
 
+    int numSeriesTotal = seriesids.size();
+    int numSeriesPrepared = 0;
+    QStringList writeLog; /* everything squirrel logged during Write(), for the returned msg */
+    RunSquirrelWrite(sqrl, numSeriesTotal, numSeriesPrepared, writeLog, __FUNCTION__);
+
+    msgs << QString("%1() - squirrel.Write() finished [series %2 of %3] [compression %4%]").arg(__FUNCTION__).arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0);
+    msgs << writeLog.join("\n");
+
+    if (FileDirectoryExists(localTempDir))
+        if (SafeDeletePath(localTempDir, n->cfg["tmpdir"], m))
+            n->Log(QString("Successfully removed localTempDir [%1]").arg(localTempDir));
+        else
+            n->Log(QString("Error removing localTempDir [%1] - message [%2]").arg(localTempDir).arg(m));
+    else
+        n->Log(QString("localTempDir [%1] does not exist").arg(localTempDir));
+
+    msg = msgs.join("\n");
+    n->Log("Leaving WriteSquirrel()...");
+    return true;
+}
+
+
+/* ---------------------------------------------------------- */
+/* --------- RunSquirrelWrite ------------------------------- */
+/* ---------------------------------------------------------- */
+/**
+ * @brief Call squirrel.Write(), logging squirrel's progress and stderr to the module log every 15 seconds while it runs
+ * @param sqrl The fully populated squirrel object (must have been created on this thread)
+ * @param numSeriesTotal Total number of series in the package, for progress messages
+ * @param numSeriesPrepared Returns the number of series squirrel reported preparing
+ * @param writeLog Returns everything squirrel logged (and wrote to stderr) during Write()
+ * @param caller Name of the calling function, used as the log prefix
+ * @return The return value of squirrel.Write()
+ */
+bool archiveIO::RunSquirrelWrite(squirrel &sqrl, int numSeriesTotal, int &numSeriesPrepared, QStringList &writeLog, QString caller) {
+
     /* squirrel.Write() can take hours for large packages. It runs on this (main)
        thread because squirrel's SQLite connection belongs to the thread that
        created it. A monitor thread polls squirrel's thread-safe GetLogBuffer() and
@@ -3531,9 +3567,6 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
     std::mutex monitorMutex;
     std::condition_variable monitorCV;
     bool monitorStop = false;
-    int numSeriesTotal = seriesids.size();
-    int numSeriesPrepared = 0;
-    QStringList writeLog; /* everything squirrel logged during Write(), for the returned msg */
 
     /* redirect stderr to a temp file */
     QString stderrPath = QString("%1/squirrel-stderr-%2.log").arg(n->cfg["tmpdir"]).arg(GenerateRandomString(20));
@@ -3543,7 +3576,7 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
     if (stderrFd >= 0) {
         savedStderr = dup(STDERR_FILENO);
         if ((savedStderr < 0) || (dup2(stderrFd, STDERR_FILENO) < 0)) {
-            n->Log(QString("%1() - unable to redirect stderr [%2], squirrel stderr will not be captured").arg(__FUNCTION__).arg(strerror(errno)));
+            n->Log(QString("%1() - unable to redirect stderr [%2], squirrel stderr will not be captured").arg(caller).arg(strerror(errno)));
             if (savedStderr >= 0) {
                 close(savedStderr);
                 savedStderr = -1;
@@ -3552,7 +3585,7 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
         close(stderrFd);
     }
     else
-        n->Log(QString("%1() - unable to create stderr capture file [%2] [%3], squirrel stderr will not be captured").arg(__FUNCTION__).arg(stderrPath).arg(strerror(errno)));
+        n->Log(QString("%1() - unable to create stderr capture file [%2] [%3], squirrel stderr will not be captured").arg(caller).arg(stderrPath).arg(strerror(errno)));
 
     QFile stderrFile(stderrPath);
     if (savedStderr >= 0)
@@ -3568,11 +3601,11 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
         if (!buf.isEmpty()) {
             numSeriesPrepared += buf.count("Preparing series [");
             writeLog << buf;
-            n->Log(QString("squirrel: [series %1 of %2] [compression %3%]\n%4").arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0).arg(buf), __FUNCTION__);
+            n->Log(QString("squirrel: [series %1 of %2] [compression %3%]\n%4").arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0).arg(buf), caller);
         }
         if (!err.isEmpty()) {
             writeLog << "stderr: " + err;
-            n->Log(QString("squirrel stderr:\n%1").arg(err), __FUNCTION__);
+            n->Log(QString("squirrel stderr:\n%1").arg(err), caller);
         }
     };
 
@@ -3582,8 +3615,8 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
             flushSquirrelLog();
     });
 
-    n->Log(QString("%1() - calling squirrel.Write() for [%2] series").arg(__FUNCTION__).arg(numSeriesTotal));
-    sqrl.Write();
+    n->Log(QString("%1() - calling squirrel.Write() for [%2] series").arg(caller).arg(numSeriesTotal));
+    bool ok = sqrl.Write();
 
     /* stop the monitor */
     {
@@ -3604,20 +3637,9 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
         stderrFile.close();
     QFile::remove(stderrPath);
 
-    msgs << n->Log(QString("%1() - squirrel.Write() finished [series %2 of %3] [compression %4%]").arg(__FUNCTION__).arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0));
-    msgs << writeLog.join("\n");
+    n->Log(QString("%1() - squirrel.Write() returned [%2] [series %3 of %4] [compression %5%]").arg(caller).arg(ok ? "true" : "false").arg(numSeriesPrepared).arg(numSeriesTotal).arg(sqrl.GetProgress(), 0, 'f', 0));
 
-    if (FileDirectoryExists(localTempDir))
-        if (SafeDeletePath(localTempDir, n->cfg["tmpdir"], m))
-            n->Log(QString("Successfully removed localTempDir [%1]").arg(localTempDir));
-        else
-            n->Log(QString("Error removing localTempDir [%1] - message [%2]").arg(localTempDir).arg(m));
-    else
-        n->Log(QString("localTempDir [%1] does not exist").arg(localTempDir));
-
-    msg = msgs.join("\n");
-    n->Log("Leaving WriteSquirrel()...");
-    return true;
+    return ok;
 }
 
 
@@ -3752,7 +3774,7 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
             /* ... create subject if necessary */
             sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
             //sqrlSubject.AlternateIDs.append(subj.GetAllAlternateIDs());
-            sqrlSubject.DateOfBirth = QDate(0,0,0);
+            sqrlSubject.DateOfBirth = "";
             sqrlSubject.ID = subjectID;
             sqrlSubject.Store();
             sqrlSubjectRowID = sqrlSubject.GetObjectID();
@@ -3845,7 +3867,7 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
             /* ... create subject if necessary */
             sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
             //sqrlSubject.AlternateIDs.append(subj.GetAllAlternateIDs());
-            sqrlSubject.DateOfBirth = QDate(0,0,0);
+            sqrlSubject.DateOfBirth = "";
             sqrlSubject.ID = subjectID;
             sqrlSubject.Store();
             sqrlSubjectRowID = sqrlSubject.GetObjectID();
@@ -3909,7 +3931,7 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
             /* ... create subject if necessary */
             sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
             sqrlSubject.ID = subjectID;
-            sqrlSubject.DateOfBirth = QDate(0,0,0);
+            sqrlSubject.DateOfBirth = "";
             sqrlSubject.EnrollmentGroup = enroll.enrollmentGroup();
             sqrlSubject.EnrollmentStatus = enroll.enrollmentStatus();
             sqrlSubject.Store();
@@ -3960,7 +3982,7 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
             /* ... create subject if necessary */
             sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
             //sqrlSubject.AlternateIDs.append(subj.GetAllAlternateIDs());
-            sqrlSubject.DateOfBirth = QDate(0,0,0);
+            sqrlSubject.DateOfBirth = "";
             sqrlSubject.EnrollmentGroup = enroll.enrollmentGroup();
             sqrlSubject.EnrollmentStatus = enroll.enrollmentStatus();
             sqrlSubject.ID = subjectID;
@@ -4043,8 +4065,11 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
         n->Log("libsquirrel message buffer [" + mbuff + "]");
 
     sqrl.SetWriteLog(false);
-    if (sqrl.Write()) {
-        msg = sqrl.GetLogBuffer();
+    int numSeriesPrepared = 0;
+    QStringList writeLog; /* everything squirrel logged during Write(), for the returned msg */
+    bool writeOK = RunSquirrelWrite(sqrl, totalSeries, numSeriesPrepared, writeLog, __FUNCTION__);
+    msg = writeLog.join("\n");
+    if (writeOK) {
 
         if (!n->debug) {
             if (FileDirectoryExists(localTempDir))
@@ -4058,10 +4083,8 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
 
         return true;
     }
-    else {
-        msg = sqrl.GetLogBuffer();
+    else
         return false;
-    }
 }
 
 

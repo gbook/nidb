@@ -7,7 +7,8 @@
 #   squirrellib               libsquirrel static library   -> <build>/squirrel/libsquirrel.a
 #   squirrel                  command line utility         -> <build>/squirrel/squirrel
 #   squirrel-gui              Qt Widgets GUI (optional)    -> <build>/squirrel-gui/squirrel-gui
-#   Windows: 'cpack -C Release' in the build folder makes an .msi (packaging/windows.cmake)
+#   Windows: 'cpack -C Release' in the build folder makes an .msi and a portable .zip
+#            (packaging/windows.cmake)
 #
 # Typical use (Linux):
 #   cmake -S src -B bin/ubuntu24 -DCMAKE_PREFIX_PATH=~/Qt/6.9.3/gcc_64
@@ -183,7 +184,7 @@ if(SQUIRREL_BUILD_GUI)
     endif()
 endif()
 
-# ----- Windows installer (.msi, via 'cpack') -----------------------------------
+# ----- Windows installer (.msi) and portable .zip, via 'cpack' ----------------
 if(WIN32)
     include(packaging/windows.cmake)
 endif()

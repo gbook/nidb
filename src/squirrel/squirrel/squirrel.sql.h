@@ -119,7 +119,8 @@ const QString tableIntervention = QString("CREATE TABLE IF NOT EXISTS Interventi
     "InterventionName TEXT, "
     "Notes TEXT, "
     "Rater TEXT, "
-    "UNIQUE(SubjectRowID, InterventionName, DateStart))");
+    "SequenceNumber INTEGER, "
+    "UNIQUE(SubjectRowID, SequenceNumber))");
 
 
 const QString tableObservation = QString("CREATE TABLE IF NOT EXISTS Observation ("
@@ -138,7 +139,8 @@ const QString tableObservation = QString("CREATE TABLE IF NOT EXISTS Observation
     "ObservationType TEXT, "
     "Rater TEXT, "
     "Value TEXT, "
-    "UNIQUE(SubjectRowID, ObservationName, DateStart))");
+    "SequenceNumber INTEGER, "
+    "UNIQUE(SubjectRowID, SequenceNumber))");
 
 const QString tablePackage = QString("CREATE TABLE IF NOT EXISTS Package ("
     "PackageRowID INTEGER PRIMARY KEY AUTOINCREMENT,"

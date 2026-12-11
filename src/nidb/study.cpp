@@ -185,7 +185,7 @@ void study::PrintStudyInfo() {
 squirrelStudy study::GetSquirrelObject(QString databaseUUID) {
     squirrelStudy s(databaseUUID);
 
-    s.DateTime = datetime;
+    s.DateTime = PartialDate::FromDateTime(datetime).ToString();
     s.DayNumber = daynum.toInt();
     s.Description = desc;
     s.Equipment = equipment;

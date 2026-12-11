@@ -601,16 +601,16 @@ bool moduleUpload::ParseUploadedSquirrel(squirrel *sqrl, int uploadRowID) {
         n->Log("Found subject [" + subject.ID + "]");
 
         QString m;
-        int subjectRowID = InsertOrUpdateParsedSubject(-1, "patientid", uploadRowID, subject.ID, subject.ID, subject.Sex, subject.DateOfBirth.toString("yyyy-MM-dd"), m);
-        InsertOrUpdateParsedSubject(subjectRowID, "patientid", uploadRowID, subject.ID, subject.ID, subject.Sex, subject.DateOfBirth.toString("yyyy-MM-dd"), m);
+        int subjectRowID = InsertOrUpdateParsedSubject(-1, "patientid", uploadRowID, subject.ID, subject.ID, subject.Sex, subject.DateOfBirth, m);
+        InsertOrUpdateParsedSubject(subjectRowID, "patientid", uploadRowID, subject.ID, subject.ID, subject.Sex, subject.DateOfBirth, m);
 
         /* get studies */
         QList<squirrelStudy> studies = sqrl->GetStudyList(subject.GetObjectID());
         foreach (squirrelStudy study, studies) {
             n->Log(QString("Found study [%1]").arg(study.StudyNumber));
 
-            int studyRowID = InsertOrUpdateParsedStudy(-1, "modalitystudydate", subjectRowID, study.StudyNumber, study.DateTime.toString("yyyy-MM-dd hh:mm:ss"), study.Modality, study.StudyUID, study.Description, sqrl->DataFormat, study.Equipment, "", m);
-            InsertOrUpdateParsedStudy(studyRowID, "modalitystudydate", subjectRowID, study.StudyNumber, study.DateTime.toString("yyyy-MM-dd hh:mm:ss"), study.Modality, study.StudyUID, study.Description, sqrl->DataFormat, study.Equipment, "", m);
+            int studyRowID = InsertOrUpdateParsedStudy(-1, "modalitystudydate", subjectRowID, study.StudyNumber, PartialDate::FromString(study.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss"), study.Modality, study.StudyUID, study.Description, sqrl->DataFormat, study.Equipment, "", m);
+            InsertOrUpdateParsedStudy(studyRowID, "modalitystudydate", subjectRowID, study.StudyNumber, PartialDate::FromString(study.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss"), study.Modality, study.StudyUID, study.Description, sqrl->DataFormat, study.Equipment, "", m);
 
             /* get series */
             QList<squirrelSeries> serieses = sqrl->GetSeriesList(study.GetObjectID());
@@ -620,8 +620,8 @@ bool moduleUpload::ParseUploadedSquirrel(squirrel *sqrl, int uploadRowID) {
                 n->Log(QString("squirrelSeries fileCount [%1] files [%2]").arg(series.FileCount).arg(series.files.join(", ")));
 
                 qint64 numfiles = series.FileCount;
-                qint64 seriesRowID = InsertOrUpdateParsedSeries(-1, "seriesnum", studyRowID, series.DateTime.toString("yyyy-MM-dd hh:mm:ss"), series.SeriesNumber, series.SeriesUID, series.files, numfiles, series.Description, series.Protocol, "", "", "", "", 0, 0, m);
-                InsertOrUpdateParsedSeries(seriesRowID, "seriesnum", studyRowID, series.DateTime.toString("yyyy-MM-dd hh:mm:ss"), series.SeriesNumber, series.SeriesUID, series.files, numfiles, series.Description, series.Protocol, "", "", "", "", 0, 0, m);
+                qint64 seriesRowID = InsertOrUpdateParsedSeries(-1, "seriesnum", studyRowID, PartialDate::FromString(series.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss"), series.SeriesNumber, series.SeriesUID, series.files, numfiles, series.Description, series.Protocol, "", "", "", "", 0, 0, m);
+                InsertOrUpdateParsedSeries(seriesRowID, "seriesnum", studyRowID, PartialDate::FromString(series.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss"), series.SeriesNumber, series.SeriesUID, series.files, numfiles, series.Description, series.Protocol, "", "", "", "", 0, 0, m);
             }
         }
     }
@@ -1203,7 +1203,7 @@ bool moduleUpload::ArchiveSelectedSquirrel() {
                     QString subjectUID;
 
                     /* get or create subject */
-                    if (io->GetSubject("patientid", subjectRowID, upload_destprojectid, uploadSubjectID, uploadSubjectName, sqrlSubject.Sex, sqrlSubject.DateOfBirth.toString("yyyy-MM-dd"), subjectRowID, subjectUID)) {
+                    if (io->GetSubject("patientid", subjectRowID, upload_destprojectid, uploadSubjectID, uploadSubjectName, sqrlSubject.Sex, sqrlSubject.DateOfBirth, subjectRowID, subjectUID)) {
                         n->Log(QString("Found existing subject UID [%1], subjectRowID [%2]").arg(subjectUID).arg(subjectRowID), __FUNCTION__);
                     }
                     else {
@@ -1225,7 +1225,7 @@ bool moduleUpload::ArchiveSelectedSquirrel() {
                     else {
                         /* create study */
                         if (io->CreateStudy(subjectRowID, enrollmentRowID, uploadStudyDate, sqrlStudy.StudyUID, uploadStudyModality, uploadSubjectID, sqrlStudy.AgeAtStudy, sqrlStudy.Height, sqrlStudy.Weight, sqrlStudy.Description, "operator", "", sqrlStudy.Equipment, "", "", studyRowID, localStudyNumber))
-                            n->Log(QString("Successfully created study (date [%1]  modality [%2]) with studyRowID [%3] squirrelStudyNumber [%4] and localStudyNumber [%5]").arg(sqrlStudy.DateTime.toString("yyyy-MM-dd hh:mm:ss")).arg(sqrlStudy.Modality).arg(studyRowID).arg(sqrlStudy.StudyNumber).arg(localStudyNumber), __FUNCTION__);
+                            n->Log(QString("Successfully created study (date [%1]  modality [%2]) with studyRowID [%3] squirrelStudyNumber [%4] and localStudyNumber [%5]").arg(PartialDate::FromString(sqrlStudy.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss")).arg(sqrlStudy.Modality).arg(studyRowID).arg(sqrlStudy.StudyNumber).arg(localStudyNumber), __FUNCTION__);
                         else
                             n->Log(QString("Error creating study with uploadSubjectID [%1]").arg(uploadSubjectID), __FUNCTION__);
                     }
@@ -1258,7 +1258,7 @@ bool moduleUpload::ArchiveSelectedSquirrel() {
                     tags["RepetitionTime"] = sqrlSeries.params["RepetitionTime"];
                     tags["Rows"] = sqrlSeries.params["Rows"];
                     tags["SequenceName"] = sqrlSeries.params["SequenceName"];
-                    tags["SeriesDateTime"] = sqrlSeries.DateTime.toString("yyyy-MM-dd hh:mm:ss");
+                    tags["SeriesDateTime"] = PartialDate::FromString(sqrlSeries.DateTime).ToDateTime().toString("yyyy-MM-dd hh:mm:ss");
                     tags["SeriesDescription"] = sqrlSeries.Description;
                     tags["SliceThickness"] = sqrlSeries.params["SliceThickness"];
                     tags["SliceThickness"] = sqrlSeries.params["SliceThickness"];

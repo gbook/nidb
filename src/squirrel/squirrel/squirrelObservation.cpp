@@ -35,17 +35,18 @@ void squirrelObservation::Populate(const QSqlQuery &q) {
     subjectRowID   = q.value("SubjectRowID").toLongLong();
     ObservationName  = q.value("ObservationName").toString();
     ObservationType  = q.value("ObservationType").toString();
-    DateStart        = q.value("DateStart").toDateTime();
-    DateEnd          = q.value("DateEnd").toDateTime();
+    DateStart        = PartialDate::Normalize(q.value("DateStart").toString());
+    SequenceNumber   = q.value("SequenceNumber").toInt();
+    DateEnd          = PartialDate::Normalize(q.value("DateEnd").toString());
     InstrumentName   = q.value("InstrumentName").toString();
     Rater            = q.value("Rater").toString();
     Notes            = q.value("Notes").toString();
     Value            = q.value("Value").toString();
     Description      = q.value("Description").toString();
     Duration         = q.value("Duration").toLongLong();
-    DateRecordCreate = q.value("DateRecordCreate").toDateTime();
-    DateRecordEntry  = q.value("DateRecordEntry").toDateTime();
-    DateRecordModify = q.value("DateRecordModify").toDateTime();
+    DateRecordCreate = PartialDate::Normalize(q.value("DateRecordCreate").toString());
+    DateRecordEntry  = PartialDate::Normalize(q.value("DateRecordEntry").toString());
+    DateRecordModify = PartialDate::Normalize(q.value("DateRecordModify").toString());
     valid = true;
 }
 
@@ -101,8 +102,9 @@ bool squirrelObservation::Store() {
 
     /* insert if the object doesn't exist ... */
     if (objectID < 0) {
-        q.prepare("insert into Observation (SubjectRowID, ObservationName, ObservationType, DateStart, DateEnd, InstrumentName, Rater, Notes, Value, Duration, DateRecordCreate, DateRecordEntry, DateRecordModify, Description) values (:SubjectRowID, :ObservationName, :ObservationType, :DateStart, :DateEnd, :InstrumentName, :Rater, :Notes, :Value, :Duration, :DateRecordCreate, :DateRecordEntry, :DateRecordModify, :Description)");
+        q.prepare("insert into Observation (SubjectRowID, ObservationName, ObservationType, DateStart, DateEnd, InstrumentName, Rater, Notes, Value, Duration, DateRecordCreate, DateRecordEntry, DateRecordModify, Description, SequenceNumber) values (:SubjectRowID, :ObservationName, :ObservationType, :DateStart, :DateEnd, :InstrumentName, :Rater, :Notes, :Value, :Duration, :DateRecordCreate, :DateRecordEntry, :DateRecordModify, :Description, (select coalesce(max(SequenceNumber), 0) + 1 from Observation where SubjectRowID = :SeqSubjectRowID))");
         q.bindValue(":SubjectRowID", subjectRowID);
+        q.bindValue(":SeqSubjectRowID", subjectRowID);   /* next sequence number within the subject */
         q.bindValue(":ObservationName", ObservationName);
         q.bindValue(":ObservationType", ObservationType);
         q.bindValue(":DateStart", DateStart);
@@ -154,6 +156,7 @@ bool squirrelObservation::Store() {
  */
 bool squirrelObservation::Store(QSqlQuery &q) {
     q.bindValue(":SubjectRowID", subjectRowID);
+    q.bindValue(":SeqSubjectRowID", subjectRowID);   /* next sequence number within the subject */
     q.bindValue(":ObservationName", ObservationName);
     q.bindValue(":ObservationType", ObservationType);
     q.bindValue(":DateStart", DateStart);
@@ -183,11 +186,11 @@ bool squirrelObservation::Store(QSqlQuery &q) {
 QJsonObject squirrelObservation::ToJSON() {
     QJsonObject json;
 
-    json["DateEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateRecordCreate"] = DateRecordCreate.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateRecordEntry"] = DateRecordEntry.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateRecordModify"] = DateRecordModify.toString("yyyy-MM-dd HH:mm:ss");
-    json["DateStart"] = DateStart.toString("yyyy-MM-dd HH:mm:ss");
+    json["DateEnd"] = DateEnd;
+    json["DateRecordCreate"] = DateRecordCreate;
+    json["DateRecordEntry"] = DateRecordEntry;
+    json["DateRecordModify"] = DateRecordModify;
+    json["DateStart"] = DateStart;
     json["Description"] = Description;
     json["Duration"] = Duration;
     json["InstrumentName"] = InstrumentName;
@@ -210,7 +213,7 @@ QJsonObject squirrelObservation::ToJSON() {
 QString squirrelObservation::PrintObservation() {
     QString str;
 
-    str += utils::Print(QString("\t\t\tMEASURE\tName [%1]\tType [%2]\tDateStart [%3]\tDateEnd [%4]\tInstrumentName [%5]\tRater [%6]\tNotes [%7]\tValue [%8]\tDescription [%9]").arg(ObservationName).arg(ObservationType).arg(DateStart.toString()).arg(DateEnd.toString()).arg(InstrumentName).arg(Rater).arg(Notes).arg(Value).arg(Description));
+    str += utils::Print(QString("\t\t\tMEASURE\tName [%1]\tType [%2]\tDateStart [%3]\tDateEnd [%4]\tInstrumentName [%5]\tRater [%6]\tNotes [%7]\tValue [%8]\tDescription [%9]").arg(ObservationName).arg(ObservationType).arg(DateStart).arg(DateEnd).arg(InstrumentName).arg(Rater).arg(Notes).arg(Value).arg(Description));
 
     return str;
 }
@@ -234,7 +237,7 @@ QHash<QString, QString> squirrelObservation::GetData(DatasetType d) {
         data["Observation.Name"] = ObservationName;
         break;
     case DatasetBasic:
-        data["Observation.DateEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
+        data["Observation.DateEnd"] = DateEnd;
         data["Observation.Duration"] = QString("%1").arg(Duration);
         data["Observation.InstrumentName"] = InstrumentName;
         data["Observation.ObservationName"] = ObservationName;
@@ -242,11 +245,11 @@ QHash<QString, QString> squirrelObservation::GetData(DatasetType d) {
         data["Observation.Value"] = Value;
         break;
     case DatasetFull:
-        data["Observation.DateEnd"] = DateEnd.toString("yyyy-MM-dd HH:mm:ss");
-        data["Observation.DateRecordCreate"] = DateRecordCreate.toString("yyyy-MM-dd HH:mm:ss");
-        data["Observation.DateRecordEntry"] = DateRecordEntry.toString("yyyy-MM-dd HH:mm:ss");
-        data["Observation.DateRecordModify"] = DateRecordModify.toString("yyyy-MM-dd HH:mm:ss");
-        data["Observation.DateStart"] = DateStart.toString("yyyy-MM-dd HH:mm:ss");
+        data["Observation.DateEnd"] = DateEnd;
+        data["Observation.DateRecordCreate"] = DateRecordCreate;
+        data["Observation.DateRecordEntry"] = DateRecordEntry;
+        data["Observation.DateRecordModify"] = DateRecordModify;
+        data["Observation.DateStart"] = DateStart;
         data["Observation.Description"] = Description;
         data["Observation.Duration"] = QString("%1").arg(Duration);
         data["Observation.InstrumentName"] = InstrumentName;

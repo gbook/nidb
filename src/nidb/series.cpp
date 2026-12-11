@@ -160,7 +160,7 @@ bool series::ChangeSeriesPath(int studyid, int newSeriesNum) {
 squirrelSeries series::GetSquirrelObject(QString databaseUUID) {
     squirrelSeries sqrl(databaseUUID);
 
-    sqrl.DateTime = datetime;
+    sqrl.DateTime = PartialDate::FromDateTime(datetime).ToString();
     sqrl.Description = desc;
     sqrl.SeriesNumber = seriesnum;
     sqrl.Protocol = protocol;

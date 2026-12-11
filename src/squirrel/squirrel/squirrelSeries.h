@@ -23,6 +23,7 @@
 #ifndef SQUIRRELSERIES_H
 #define SQUIRRELSERIES_H
 #include <QtSql>
+#include "partialdate.h"
 #include <QString>
 #include <QHash>
 #include <QList>
@@ -75,7 +76,8 @@ public:
     QString msg;                    /*!< reason(s) the object is invalid, set by Validate(). Blank if the object is valid */
 
     /* JSON elements */
-    QDateTime DateTime;             /*!< Series datetime */
+
+    /* dates and datetimes are QStrings in PartialDate's canonical form (see partialdate.h) */    QString   DateTime;             /*!< Series datetime */
     QHash<QString, QString> params; /*!< Hash containing experimental parameters. eg MR params */
     QString BidsEntity;             /*!< BIDS entity (anat, func, etc) */
     QString BidsSuffix;             /*!< BIDS suffix (T1w, T2w, etc) */
