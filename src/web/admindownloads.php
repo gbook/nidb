@@ -413,17 +413,29 @@
 								<span class="ui small green basic label">All users</span>
 							<? } ?>
 						</td>
-						<td style="white-space: nowrap">
-							<a href="admindownloads.php?action=viewdataset&datasetid=<?=$id?>" class="ui small basic button"><i class="folder open icon"></i> Downloads</a>
-							<a href="admindownloads.php?action=editdatasetform&datasetid=<?=$id?>" class="ui small basic button"><i class="edit icon"></i> Edit</a>
-							<?
-							if ($numdownloads > 0) {
-								?><button class="ui small basic disabled button" title="Delete or move this dataset's downloads before deleting it"><i class="trash icon"></i> Delete</button><?
-							}
-							else {
-								PostActionButton("admindownloads.php", array("action" => "deletedataset", "datasetid" => $id), '<i class="trash icon"></i> Delete', "ui small basic red button", "Delete the dataset [$name]?");
-							}
-							?>
+						<td class="collapsing">
+							<!-- actions menu. Delete is a POST, so its menu item confirms and submits the hidden form below -->
+							<div class="ui small basic icon dropdown button datasetactions" aria-label="Actions">
+								<i class="cog icon"></i>
+								<i class="dropdown icon"></i>
+								<div class="left menu">
+									<a class="item" href="admindownloads.php?action=viewdataset&datasetid=<?=$id?>"><i class="folder open icon"></i> Downloads</a>
+									<a class="item" href="admindownloads.php?action=editdatasetform&datasetid=<?=$id?>"><i class="edit icon"></i> Edit</a>
+									<div class="divider"></div>
+									<? if ($numdownloads > 0) { ?>
+									<div class="disabled item" title="Delete or move this dataset's downloads before deleting it"><i class="trash icon"></i> Delete</div>
+									<? } else { ?>
+									<div class="item" style="color: #db2828" onclick="if (confirm(<?=htmlspecialchars(json_encode("Delete the dataset [$name]?"), ENT_QUOTES)?>)) document.getElementById('deletedataset<?=$id?>').submit();"><i class="trash icon"></i> Delete</div>
+									<? } ?>
+								</div>
+							</div>
+							<? if ($numdownloads == 0) { ?>
+							<form method="post" action="admindownloads.php" id="deletedataset<?=$id?>" style="display: none">
+								<?=CSRFTokenField()?>
+								<input type="hidden" name="action" value="deletedataset">
+								<input type="hidden" name="datasetid" value="<?=$id?>">
+							</form>
+							<? } ?>
 						</td>
 					</tr>
 					<?
@@ -435,6 +447,12 @@
 				</tbody>
 			</table>
 		</div>
+		<script>
+			$(document).ready(function() {
+				/* the datasets' actions menus: 'hide' so choosing an item doesn't replace the cog with the item's text */
+				$('.ui.datasetactions.dropdown').dropdown({ action: 'hide' });
+			});
+		</script>
 		<?
 	}
 
@@ -1237,6 +1255,10 @@
 				<tbody>
 				<?
 				$numrows = 0;
+				/* totals for the summary footer. A download with no uncompressed size counts its compressed size toward the unzipped total */
+				$totalcompressed = 0;
+				$totaluncompressed = 0;
+				$totalsubjects = null;
 				foreach ($downloads as $row) {
 					$numrows++;
 					$id = (int)$row['publicdownload_id'];
@@ -1244,6 +1266,9 @@
 					$status = (string)($row['download_status'] ?? '');
 					$compressed = (int)($row['compressed_size'] ?? 0);
 					$uncompressed = (int)($row['uncompressed_size'] ?? 0);
+					$totalcompressed += $compressed;
+					$totaluncompressed += ($uncompressed > 0) ? $uncompressed : $compressed;
+					if (($row['num_subjects'] ?? null) !== null) $totalsubjects = ($totalsubjects ?? 0) + (int)$row['num_subjects'];
 					$createdate = (string)($row['download_createdate'] ?? '');
 					$counts = array();
 					foreach (DownloadCountFields() as $col => $label) {
@@ -1311,6 +1336,25 @@
 				}
 				?>
 				</tbody>
+				<? if ($numrows > 0) { ?>
+				<tfoot>
+					<tr>
+						<th><b><?=number_format($numrows)?> <?=($numrows == 1) ? "download" : "downloads"?></b></th>
+						<th></th>
+						<th style="white-space: nowrap">
+							<? if ($totalcompressed > 0) { ?>
+								<b><?=HumanReadableFilesize($totalcompressed)?></b>
+								<? if ($totaluncompressed != $totalcompressed) { ?><br><span class="ui small grey text"><?=HumanReadableFilesize($totaluncompressed)?> unzipped</span><? } ?>
+							<? } ?>
+						</th>
+						<th style="white-space: nowrap"><? if ($totalsubjects !== null) { ?><b><?=number_format($totalsubjects)?> subjects</b><? } ?></th>
+						<th></th>
+						<th></th>
+						<th></th>
+						<th></th>
+					</tr>
+				</tfoot>
+				<? } ?>
 			</table>
 			<br>
 		</div>

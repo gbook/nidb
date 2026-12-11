@@ -3,6 +3,6 @@
 
 #define VERSION_MAJ "2026"
 #define VERSION_MIN "12"
-#define BUILD_NUM "1805"
+#define BUILD_NUM "1814"
 
 #endif // VERSION_H

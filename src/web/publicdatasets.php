@@ -99,14 +99,13 @@
 
 		?>
 		<div class="ui container">
+			<? if ($isadmin) { ?>
+			<div style="text-align: right"><a href="admindownloads.php"><i class="cog icon"></i>Manage datasets</a></div>
+			<? } ?>
 			<h2 class="ui header">
 				Available Datasets
 				<div class="sub header">Datasets shared on this NiDB site that are available to you. Click a dataset to see its downloads</div>
 			</h2>
-			<? if ($isadmin) { ?>
-			<a class="ui primary button" href="admindownloads.php"><i class="cog icon"></i> Manage datasets</a>
-			<br><br>
-			<? } ?>
 		<?
 
 		if (count($datasets) == 0) {
@@ -249,7 +248,12 @@
 
 		?>
 		<div class="ui container">
-			<a href="publicdatasets.php"><i class="arrow left icon"></i>Available Datasets</a>
+			<div style="display: flex; justify-content: space-between">
+				<a href="publicdatasets.php"><i class="arrow left icon"></i>Available Datasets</a>
+				<? if ($isadmin) { ?>
+				<a href="admindownloads.php"><i class="cog icon"></i>Manage datasets</a>
+				<? } ?>
+			</div>
 			<h2 class="ui header">
 				<i class="database icon"></i>
 				<div class="content">
@@ -263,10 +267,6 @@
 					</div>
 				</div>
 			</h2>
-			<? if ($isadmin) { ?>
-			<a class="ui primary button" href="admindownloads.php"><i class="cog icon"></i> Manage datasets</a>
-			<br><br>
-			<? } ?>
 			<? if (trim($ds['dataset_desc'] ?? '') != '') { ?>
 			<p><?=nl2br(htmlspecialchars($ds['dataset_desc']))?></p>
 			<? } ?>
@@ -288,11 +288,18 @@
 				</thead>
 				<tbody>
 				<?
+				/* totals for the summary footer. A download with no uncompressed size counts its compressed size toward the unzipped total */
+				$totalcompressed = 0;
+				$totaluncompressed = 0;
+				$totalsubjects = null;
 				foreach ($dsdownloads as $dl) {
 					$dlid = (int)$dl['publicdownload_id'];
 					$status = (string)($dl['download_status'] ?? '');
 					$compressed = (int)($dl['compressed_size'] ?? 0);
 					$uncompressed = (int)($dl['uncompressed_size'] ?? 0);
+					$totalcompressed += $compressed;
+					$totaluncompressed += ($uncompressed > 0) ? $uncompressed : $compressed;
+					if (($dl['num_subjects'] ?? null) !== null) $totalsubjects = ($totalsubjects ?? 0) + (int)$dl['num_subjects'];
 					$createdate = (string)($dl['download_createdate'] ?? '');
 					$createstr = ($createdate != '') ? date('M j, Y', strtotime($createdate)) : '';
 
@@ -320,7 +327,13 @@
 								<? } ?>
 							<? } ?>
 						</td>
-						<td><?=implode("<br>", $counts)?></td>
+						<td style="white-space: nowrap">
+							<!-- subject count, with every object count in the info icon's popup -->
+							<? if (($dl['num_subjects'] ?? null) !== null) { echo number_format((int)$dl['num_subjects']) . " subjects"; } ?>
+							<? if (count($counts) > 0) { ?>
+							<i class="grey info circle icon downloadcounts" data-html="<?=htmlspecialchars(implode("<br>", array_map('htmlspecialchars', $counts)), ENT_QUOTES)?>" data-variation="small" data-position="left center"></i>
+							<? } ?>
+						</td>
 						<td style="white-space: nowrap"><?=$createstr?></td>
 						<td style="white-space: nowrap">
 							<? if ($status == "complete") { ?>
@@ -336,7 +349,28 @@
 				}
 				?>
 				</tbody>
+				<tfoot>
+					<tr>
+						<? $numdl = count($dsdownloads); ?>
+						<th><b><?=number_format($numdl)?> <?=($numdl == 1) ? "download" : "downloads"?></b></th>
+						<th></th>
+						<th style="white-space: nowrap">
+							<? if ($totalcompressed > 0) { ?>
+								<b><?=HumanReadableFilesize($totalcompressed)?></b>
+								<? if ($totaluncompressed != $totalcompressed) { ?><br><span class="ui small grey text"><?=HumanReadableFilesize($totaluncompressed)?> unzipped</span><? } ?>
+							<? } ?>
+						</th>
+						<th style="white-space: nowrap"><? if ($totalsubjects !== null) { ?><b><?=number_format($totalsubjects)?> subjects</b><? } ?></th>
+						<th></th>
+						<th></th>
+					</tr>
+				</tfoot>
 			</table>
+			<script>
+				$(document).ready(function() {
+					$('.downloadcounts').popup({ hoverable: false });
+				});
+			</script>
 			<? } ?>
 		</div>
 		<?

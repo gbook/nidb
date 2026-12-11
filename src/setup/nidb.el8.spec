@@ -1,5 +1,5 @@
 Name:           nidb
-Version:        2026.12.1805
+Version:        2026.12.1814
 Release:        1%{?dist}
 Summary:        NeuroInformatics Database
 
