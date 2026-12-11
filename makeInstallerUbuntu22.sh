@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")"
 
-VERSION=2026.12.1814
+VERSION=2026.12.1815
 QTDIR=~/Qt/6.9.3/gcc_64
 BUILDDIR=${1:-bin}                                  # where build-rpm.sh put the binaries
 
