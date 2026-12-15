@@ -39,9 +39,11 @@
 	/* password reset links carry a token in the URL, so don't send it to other sites in a Referer header */
 	header("Referrer-Policy: no-referrer");
 
-	/* self-registration can be turned off with [allowsignup] in the config. A missing setting means on,
-	   which was the behavior before the setting existed. New accounts still need admin approval (v.php) */
-	$allowsignup = (($GLOBALS['cfg']['allowsignup'] ?? '1') == '1');
+	/* self-signup is off unless [allowselfsignup] = 1 in the config. A signup only creates a row in
+	   users_pending. The person verifies their address and chooses a password in v.php, and an admin
+	   approves or rejects it in adminusers.php. Until it is approved, the person has no account of any
+	   kind. moduleMaintenance deletes pending signups 7 days after they were made */
+	$allowselfsignup = (($GLOBALS['cfg']['allowselfsignup'] ?? '0') == '1');
 ?>
 
 <html>
@@ -71,22 +73,25 @@
 	$lastname = GetVariable("lastname");
 	$institution = GetVariable("institution");
 	$country = GetVariable("country");
+	$licenseagree = GetVariable("licenseagree");
 	$password = GetVariable("password");
 	$passwordcheck = GetVariable("password-check");
 
 	/* ----- determine which action to take ----- */
 	switch ($action) {
 		case 'create':
-			if (!$allowsignup) {
+			if (!$allowselfsignup) {
 				DisplaySignupDisabled();
 				break;
 			}
-			$msg = CreateAccount($email, $firstname, $midname, $lastname, $institution, $country, $password, $passwordcheck);
+			$msg = RequestSignup($email, $firstname, $midname, $lastname, $institution, $country, $licenseagree);
 			if ($msg != "") {
 				DisplayForm($msg, $email, $firstname, $midname, $lastname, $institution, $country);
 			}
 			else {
-				$_SESSION['flash'] = "<b>Thank you for signing up</b><br><br>An email has been sent to &lt;" . htmlspecialchars($email ?? '') . "&gt; with a link to verify your email address.<br>After that, an administrator will review your account. You will be able to log in once it is approved.";
+				/* the same message whatever happened to the address (new signup, already pending, existing
+				   account, domain not allowed), so the page can't be used to find out which addresses are known */
+				$_SESSION['flash'] = "<b>Thank you</b><br><br>If &lt;" . htmlspecialchars(trim((string)$email)) . "&gt; can be used to sign up, an email has been sent to it with a link to verify the address and finish signing up. The link expires in 24 hours.<br><br>An administrator reviews each signup. You will be able to log in once yours is approved.";
 				RedirectTo("signup.php?a=msg");
 			}
 			break;
@@ -121,7 +126,7 @@
 			DisplayMessage();
 			break;
 		default:
-			if ($allowsignup) {
+			if ($allowselfsignup) {
 				DisplayForm("");
 			}
 			else {
@@ -153,7 +158,7 @@
 		?>
 		<div align="center">
 		<br><br>
-		<b>Self-registration is turned off on this server</b><br><br>
+		<b>Self-signup is turned off on this server</b><br><br>
 		Contact the site administrator to request an account.<br><br>
 		<a href="login.php">Go to the login page</a>
 		</div>
@@ -162,20 +167,56 @@
 
 
 	/* -------------------------------------------- */
-	/* ------- CreateAccount ---------------------- */
+	/* ------- SignupEmailDomainAllowed ----------- */
 	/* -------------------------------------------- */
-	/* adds a row to users_pending and emails a verification link. Returns "" on success, or an error
-	   message to show with the form. v.php turns the pending row into a disabled account that an
-	   admin must enable. */
-	function CreateAccount($email, $firstname, $midname, $lastname, $institution, $country, $password, $passwordcheck) {
-		$email = trim($email ?? '');
-		$firstname = trim($firstname ?? '');
-		$midname = trim($midname ?? '');
-		$lastname = trim($lastname ?? '');
-		$institution = trim($institution ?? '');
-		$country = trim($country ?? '');
-		$password = $password ?? '';
-		$passwordcheck = $passwordcheck ?? '';
+	/* returns true if $email's domain may self-signup. [allowselfsignupdomains] is a comma or space
+	   separated list of domains (e.g. "hhchealth.org, uconn.edu"). Blank allows any domain. A domain
+	   must match exactly, so listing example.org does not allow mail.example.org */
+	function SignupEmailDomainAllowed($email) {
+		$list = strtolower(trim($GLOBALS['cfg']['allowselfsignupdomains'] ?? ''));
+		if ($list == "") {
+			return true;
+		}
+
+		$at = strrpos($email, '@');
+		if ($at === false) {
+			return false;
+		}
+		$domain = strtolower(substr($email, $at + 1));
+
+		foreach (preg_split('/[\s,]+/', $list, -1, PREG_SPLIT_NO_EMPTY) as $allowed) {
+			if ($domain === ltrim($allowed, '@')) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- RequestSignup ---------------------- */
+	/* -------------------------------------------- */
+	/* handles the signup form. Returns an error message to show with the form if the input is invalid
+	   or this client has made too many requests, otherwise "". Whether the address was new, already
+	   pending, already an account, or not allowed is never revealed: the caller shows the same message
+	   for all of them, and only the owner of the address learns anything, by email.
+
+	   What is emailed (at most once per address every 5 minutes):
+	     - new address, or a pending signup that isn't verified yet: a new verification link, valid 24
+	       hours. Any earlier link stops working.
+	     - an existing account: a notice that the account exists, pointing to password reset
+	     - a verified pending signup (waiting for an admin), or a domain that isn't allowed: nothing
+
+	   No password is taken here. The owner of the address chooses it in v.php, so nobody can sign up
+	   someone else's address with a password they know. The name, institution and country typed here
+	   are shown in v.php, where the owner can correct them before verifying */
+	function RequestSignup($email, $firstname, $midname, $lastname, $institution, $country, $licenseagree) {
+		$email = trim((string)($email ?? ''));
+		$firstname = trim((string)($firstname ?? ''));
+		$midname = trim((string)($midname ?? ''));
+		$lastname = trim((string)($lastname ?? ''));
+		$institution = trim((string)($institution ?? ''));
+		$country = trim((string)($country ?? ''));
 
 		$securimage = new Securimage();
 		if ($securimage->check($_POST['captcha_code'] ?? '') == false) {
@@ -194,87 +235,149 @@
 		if (!IsValidUsername($email)) {
 			return "Email address can only contain letters, numbers, and the characters . _ @ + -";
 		}
-		if (($firstname == "") && ($lastname == "")) {
-			return "Name was blank";
+		$err = CheckSignupDetails($firstname, $midname, $lastname, $institution, $country);
+		if ($err != "") {
+			return $err;
 		}
-		if ($institution == "") {
-			return "Institution was blank";
-		}
-		if ($country == "") {
-			return "Country was blank";
-		}
-		if (strlen($password) < 8) {
-			return "Password must be at least 8 characters";
-		}
-		if ($password !== $passwordcheck) {
-			return "Passwords do not match";
+		if ($licenseagree !== "1") {
+			return "You must agree to the terms of service";
 		}
 
-		/* signups that were never verified expire after 7 days */
-		MySQLiQuery("delete from users_pending where signupdate < date_sub(now(), interval 7 day)", __FILE__, __LINE__);
+		/* limit each client to 5 signup requests an hour, so one source can't send verification emails
+		   to a long list of addresses. REMOTE_ADDR is used, not X-Forwarded-For, which the client controls */
+		$clientip = substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+		$sqlstring = "select count(*) 'count' from signup_attempts where client_ip = ? and attempt_date > date_sub(now(), interval 1 hour)";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 's', $clientip);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$clientip]);
+		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		mysqli_stmt_close($stmt);
+		if ((int)$row['count'] >= 5) {
+			return "Too many signup requests have come from your network. Try again in an hour.";
+		}
 
-		/* check if the username or email address is already in the users table */
+		/* the per-address limit is kept by a hash of the address, so signup_attempts doesn't hold addresses */
+		$emailhash = hash('sha256', strtolower($email));
+		$sqlstring = "select count(*) 'count' from signup_attempts where email_hash = ? and emailed = 1 and attempt_date > date_sub(now(), interval 5 minute)";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 's', $emailhash);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, ['[hash]']);
+		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		mysqli_stmt_close($stmt);
+		$recentlyemailed = ((int)$row['count'] > 0);
+
+		$emailed = 0;
+		if ((SignupEmailDomainAllowed($email)) && (!$recentlyemailed)) {
+			$emailed = SendSignupEmail($email, $firstname, $midname, $lastname, $institution, $country) ? 1 : 0;
+		}
+
+		/* record the request (also when nothing was sent) for the per-client and per-address limits.
+		   moduleMaintenance deletes these after a day */
+		$sqlstring = "insert into signup_attempts (client_ip, email_hash, emailed, attempt_date) values (?, ?, ?, now())";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ssi', $clientip, $emailhash, $emailed);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$clientip, '[hash]', $emailed]);
+		mysqli_stmt_close($stmt);
+
+		return "";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SendSignupEmail -------------------- */
+	/* -------------------------------------------- */
+	/* does the database work for a signup request that passed validation and the rate limits, and sends
+	   the email the address should get (see RequestSignup). Returns true if an email was sent */
+	function SendSignupEmail($email, $firstname, $midname, $lastname, $institution, $country) {
+		$siteurl = $GLOBALS['cfg']['siteurl'] ?? '';
+
+		/* an existing account (enabled, disabled, or deleted) can't be signed up again. Tell the owner */
 		$sqlstring = "select count(*) 'count' from users where username = ? or user_email = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'ss', $email, $email);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$email, $email]);
 		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
 		mysqli_stmt_close($stmt);
-		if ($row['count'] > 0) {
-			return "Email address already registered";
+		if ((int)$row['count'] > 0) {
+			$body = "Someone, possibly you, asked to create an NiDB account on $siteurl with this email address. An account with this address already exists, so no new account was created.<br><br>If you have forgotten your password, you can reset it here: <a href=\"$siteurl/signup.php?a=r\">$siteurl/signup.php?a=r</a><br><br>If you did not make this request, you can ignore this email.";
+			return SendEmail($email, 'NiDB account request', $body, 0);
 		}
 
-		/* the verification key is random, and only its SHA-256 is stored, so it can't be guessed or
-		   read back out of the table */
-		$emailkey = bin2hex(random_bytes(32));
-		$keyhash = hash('sha256', $emailkey);
+		/* signups older than 7 days are gone, even if moduleMaintenance hasn't run yet */
+		$sqlstring = "delete from users_pending where (username = ? or user_email = ?) and signupdate < date_sub(now(), interval 7 day)";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ss', $email, $email);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$email, $email]);
+		mysqli_stmt_close($stmt);
 
-		/* check if the username or email address is already in the users_pending table */
-		$sqlstring = "select user_id from users_pending where username = ? or user_email = ?";
+		$sqlstring = "select user_id, email_verified from users_pending where username = ? or user_email = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'ss', $email, $email);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$email, $email]);
 		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
 		mysqli_stmt_close($stmt);
 
+		/* verified and waiting for an admin: nothing to send, and nothing changes */
+		if (($row) && ((int)$row['email_verified'] == 1)) {
+			return false;
+		}
+
+		/* the key is random, and only its SHA-256 is stored, so it can't be guessed or read back out of
+		   the table */
+		$emailkey = bin2hex(random_bytes(32));
+		$keyhash = hash('sha256', $emailkey);
+
 		$isnew = false;
 		if ($row) {
-			/* already signed up but not verified: send a new link. Only the key changes. The details
-			   (including the password) are kept from the first signup, so someone else can't replace
-			   them and have the owner of the address verify an account with a password they chose */
+			/* signed up before but not verified: replace the details and the key, so only the newest link
+			   works. The 7 days start again. No password is stored until the owner verifies */
 			$userpendingid = (int)$row['user_id'];
-			$sqlstring = "update users_pending set emailkey = ?, signupdate = now() where user_id = ?";
+			$sqlstring = "update users_pending set user_firstname = ?, user_midname = ?, user_lastname = ?, user_institution = ?, user_country = ?, password = null, emailkey = ?, key_expires = date_add(now(), interval 24 hour), last_email_sent = now(), signupdate = now() where user_id = ? and email_verified = 0";
+			$params = [$firstname, $midname, $lastname, $institution, $country, $keyhash, $userpendingid];
 			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 'si', $keyhash, $userpendingid);
-			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$keyhash, $userpendingid]);
+			mysqli_stmt_bind_param($stmt, 'ssssssi', ...$params);
+			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$firstname, $midname, $lastname, $institution, $country, '[key]', $userpendingid]);
+			$changed = mysqli_stmt_affected_rows($stmt);
 			mysqli_stmt_close($stmt);
+			/* verified between the select and the update */
+			if ($changed < 1) {
+				return false;
+			}
 		}
 		else {
-			$sqlstring = "insert into users_pending (username, password, user_instanceid, user_fullname, user_firstname, user_midname, user_lastname, user_institution, user_country, user_email, emailkey, signupdate) values (?, sha1(?), 0, '', ?, ?, ?, ?, ?, ?, ?, now())";
-			$params = [$email, $password, $firstname, $midname, $lastname, $institution, $country, $email, $keyhash];
+			/* insert ignore: if two requests for the same address race, the unique key on user_email
+			   lets only one row in */
+			$sqlstring = "insert ignore into users_pending (username, password, user_instanceid, user_fullname, user_firstname, user_midname, user_lastname, user_institution, user_country, user_email, emailkey, key_expires, email_verified, last_email_sent, signupdate) values (?, null, 0, '', ?, ?, ?, ?, ?, ?, ?, date_add(now(), interval 24 hour), 0, now(), now())";
+			$params = [$email, $firstname, $midname, $lastname, $institution, $country, $email, $keyhash];
 			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 'sssssssss', ...$params);
-			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, ['[email]', '[password]', $firstname, $midname, $lastname, $institution, $country, '[email]', '[key]']);
+			mysqli_stmt_bind_param($stmt, 'ssssssss', ...$params);
+			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, ['[email]', $firstname, $midname, $lastname, $institution, $country, '[email]', '[key]']);
+			$changed = mysqli_stmt_affected_rows($stmt);
 			$userpendingid = (int)mysqli_insert_id($GLOBALS['linki']);
 			mysqli_stmt_close($stmt);
+			if ($changed < 1) {
+				return false;
+			}
 			$isnew = true;
 		}
 
-		$url = $GLOBALS['cfg']['siteurl'] . "/v.php?k=$emailkey";
-		$body = "<b>Thank you for signing up for NiDB</b><br><br>Click the link below to verify your email address (or copy and paste it into a browser). The link expires in 7 days.<br><br><a href=\"$url\">$url</a><br><br>After you verify your address, an administrator will review your account. You will be able to log in once it is approved.";
-		/* send the email */
-		if (!SendEmail($email, 'Verify your NiDB email address', $body, 0)) {
-			if ($isnew) {
-				$sqlstring = "delete from users_pending where user_id = ?";
-				$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-				mysqli_stmt_bind_param($stmt, 'i', $userpendingid);
-				MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$userpendingid]);
-				mysqli_stmt_close($stmt);
-			}
-			return "System error. Unable to send email!";
+		$url = "$siteurl/v.php?k=$emailkey";
+		$body = "<b>Finish signing up for NiDB</b><br><br>Someone, hopefully you, asked to create an NiDB account on $siteurl with this email address. To continue, open the link below (or copy and paste it into a browser), check your details, and choose a password. The link expires in 24 hours.<br><br><a href=\"$url\">$url</a><br><br>An administrator then reviews the signup. You will be able to log in once it is approved.<br><br>If you did not make this request, ignore this email. Nothing is created unless the link is used.";
+		if (SendEmail($email, 'Verify your NiDB email address', $body, 0)) {
+			return true;
 		}
 
-		return "";
+		/* the email didn't go out. A new row is removed. An updated one keeps a key nobody received,
+		   which is harmless, and the person can ask again right away (no email was recorded) */
+		if ($isnew) {
+			$sqlstring = "delete from users_pending where user_id = ? and email_verified = 0";
+			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'i', $userpendingid);
+			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$userpendingid]);
+			mysqli_stmt_close($stmt);
+		}
+		error_log("NiDB signup.php: unable to send the signup verification email");
+		return false;
 	}
 
 
@@ -282,357 +385,66 @@
 	/* ------- DisplayForm ------------------------ */
 	/* -------------------------------------------- */
 	function DisplayForm($message, $email="", $firstname="", $midname="", $lastname="", $institution="", $country="") {
+		$country = (string)($country ?? '');
 		?>
-			<script type="text/javascript">
-			$(document).ready(function() {
-				/* check the matching passwords */
-				$("#submit").click(function(){
-					$(".error").hide();
-					var hasError = false;
-					var passwordVal = $("#password").val();
-					var checkVal = $("#password-check").val();
-					if (passwordVal == '') {
-						$("#password").after('<span class="error">Please enter a password.</span>');
-						hasError = true;
-					}
-					else if (checkVal == '') {
-						$("#password-check").after('<span class="error">Please re-enter your password.</span>');
-						hasError = true;
-					}
-					else if (passwordVal != checkVal ) {
-						$("#password-check").after('<span class="error">Passwords do not match.</span>');
-						hasError = true;
-					}
-					if(hasError == true) {return false;}
-				});
-				
-				/* to disable the autofill thing in Chrome */
-				if ($.browser.webkit) {
-					$('input[name="username"]').attr('autocomplete', 'off');
-					$('input[name="fullname"]').attr('autocomplete', 'off');
-					$('input[name="password"]').attr('autocomplete', 'off');
-				}
-			}
-			</script>
-				
 			<form method="post" action="signup.php">
 			<input type="hidden" name="action" value="create">
 			<?=CSRFTokenField()?>
-			
+
 			<table width="100%" height="90%">
 				<tr>
 					<td align="center" valign="middle">
 						<table cellpadding="5" class="editor" width="60%">
 							<tr>
 								<td colspan="2" align="center" style="background-color: #3B5998; color: white; font-weight: bold; border-radius:5px">
-									Create an NiDB account
+									Sign up for an NiDB account
 								</td>
 							</tr>
 							<tr>
 								<td colspan="2" align="center" style="font-size:10pt; color: #444">
-								<? if ($GLOBALS['cfg']['sitetype'] == "commercial") { ?>
-								<?=$GLOBALS['cfg']['sitename']?> is transitioning to an automated hosting service. In the meantime, instances must still be created manually. If you want to create a new instance, and therefore a new billing account, contact the site administrator after you create an NiDB login.
+								<? if (($GLOBALS['cfg']['sitetype'] ?? '') == "commercial") { ?>
+								<?=htmlspecialchars($GLOBALS['cfg']['sitename'] ?? '')?> is transitioning to an automated hosting service. In the meantime, instances must still be created manually. If you want to create a new instance, and therefore a new billing account, contact the site administrator after you create an NiDB login.
 								<? } else { ?>
-								Fill out the information below. You will receive an email with a link to verify your address. An administrator then reviews the account before you can log in.
+								Fill out the information below. You will receive an email with a link to verify your address and choose a password. An administrator then reviews the signup before you can log in.
 								<? } ?>
-								&nbsp;<small style="color: red"><?=htmlspecialchars($message)?></small>
+								<? if ($message != "") { ?><br><br><b style="color: red"><?=htmlspecialchars($message)?></b><? } ?>
 								</td>
 							</tr>
 							<tr>
 								<td class="label">Name</td>
 								<td>
-									<input type="text" name="firstname" maxlength="50" required autofocus="autofocus" value="<?=htmlspecialchars($firstname ?? '')?>" placeholder="First">&nbsp;<input type="text" name="midname" maxlength="1" style="width:20px" value="<?=htmlspecialchars($midname ?? '')?>" placeholder="M">&nbsp;<input type="text" name="lastname" maxlength="50" required value="<?=htmlspecialchars($lastname ?? '')?>" placeholder="Last">
+									<input type="text" name="firstname" maxlength="50" required autofocus="autofocus" value="<?=htmlspecialchars($firstname ?? '')?>" placeholder="First">&nbsp;<input type="text" name="midname" maxlength="50" style="width:60px" value="<?=htmlspecialchars($midname ?? '')?>" placeholder="Middle">&nbsp;<input type="text" name="lastname" maxlength="50" required value="<?=htmlspecialchars($lastname ?? '')?>" placeholder="Last">
 								</td>
 							</tr>
 							<tr>
 								<td class="label">Email</td>
 								<td>
-									<input type="email" name="email" maxlength="50" size="50" required value="<?=htmlspecialchars($email ?? '')?>">
+									<input type="email" name="email" maxlength="45" size="50" required value="<?=htmlspecialchars($email ?? '')?>">
 								</td>
 							</tr>
 							<tr>
 								<td class="label">Institution</td>
 								<td>
-									<input type="text" name="institution" maxlength="50" size="50" required value="<?=htmlspecialchars($institution ?? '')?>">
+									<input type="text" name="institution" maxlength="100" size="50" required value="<?=htmlspecialchars($institution ?? '')?>">
 								</td>
 							</tr>
 							<tr>
 								<td class="label">Country</td>
-								<script>
-									/* reselect the country after a failed submit */
-									document.addEventListener('DOMContentLoaded', function() {
-										var c = <?=json_encode((string)($country ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)?>;
-										if (c != '') document.getElementById('country').value = c;
-									});
-								</script>
 								<td>
-									<select id="country" name="country">
-									<option value="AF">Afghanistan</option>
-									<option value="AX">Åland Islands</option>
-									<option value="AL">Albania</option>
-									<option value="DZ">Algeria</option>
-									<option value="AS">American Samoa</option>
-									<option value="AD">Andorra</option>
-									<option value="AO">Angola</option>
-									<option value="AI">Anguilla</option>
-									<option value="AQ">Antarctica</option>
-									<option value="AG">Antigua and Barbuda</option>
-									<option value="AR">Argentina</option>
-									<option value="AM">Armenia</option>
-									<option value="AW">Aruba</option>
-									<option value="AU">Australia</option>
-									<option value="AT">Austria</option>
-									<option value="AZ">Azerbaijan</option>
-									<option value="BS">Bahamas</option>
-									<option value="BH">Bahrain</option>
-									<option value="BD">Bangladesh</option>
-									<option value="BB">Barbados</option>
-									<option value="BY">Belarus</option>
-									<option value="BE">Belgium</option>
-									<option value="BZ">Belize</option>
-									<option value="BJ">Benin</option>
-									<option value="BM">Bermuda</option>
-									<option value="BT">Bhutan</option>
-									<option value="BO">Bolivia</option>
-									<option value="BA">Bosnia and Herzegovina</option>
-									<option value="BW">Botswana</option>
-									<option value="BV">Bouvet Island</option>
-									<option value="BR">Brazil</option>
-									<option value="IO">British Indian Ocean Territory</option>
-									<option value="BN">Brunei Darussalam</option>
-									<option value="BG">Bulgaria</option>
-									<option value="BF">Burkina Faso</option>
-									<option value="BI">Burundi</option>
-									<option value="KH">Cambodia</option>
-									<option value="CM">Cameroon</option>
-									<option value="CA">Canada</option>
-									<option value="CV">Cape Verde</option>
-									<option value="KY">Cayman Islands</option>
-									<option value="CF">Central African Republic</option>
-									<option value="TD">Chad</option>
-									<option value="CL">Chile</option>
-									<option value="CN">China</option>
-									<option value="CX">Christmas Island</option>
-									<option value="CC">Cocos (Keeling) Islands</option>
-									<option value="CO">Colombia</option>
-									<option value="KM">Comoros</option>
-									<option value="CG">Congo</option>
-									<option value="CD">Congo, The Democratic Republic of The</option>
-									<option value="CK">Cook Islands</option>
-									<option value="CR">Costa Rica</option>
-									<option value="CI">Cote D'ivoire</option>
-									<option value="HR">Croatia</option>
-									<option value="CU">Cuba</option>
-									<option value="CY">Cyprus</option>
-									<option value="CZ">Czech Republic</option>
-									<option value="DK">Denmark</option>
-									<option value="DJ">Djibouti</option>
-									<option value="DM">Dominica</option>
-									<option value="DO">Dominican Republic</option>
-									<option value="EC">Ecuador</option>
-									<option value="EG">Egypt</option>
-									<option value="SV">El Salvador</option>
-									<option value="GQ">Equatorial Guinea</option>
-									<option value="ER">Eritrea</option>
-									<option value="EE">Estonia</option>
-									<option value="ET">Ethiopia</option>
-									<option value="FK">Falkland Islands (Malvinas)</option>
-									<option value="FO">Faroe Islands</option>
-									<option value="FJ">Fiji</option>
-									<option value="FI">Finland</option>
-									<option value="FR">France</option>
-									<option value="GF">French Guiana</option>
-									<option value="PF">French Polynesia</option>
-									<option value="TF">French Southern Territories</option>
-									<option value="GA">Gabon</option>
-									<option value="GM">Gambia</option>
-									<option value="GE">Georgia</option>
-									<option value="DE">Germany</option>
-									<option value="GH">Ghana</option>
-									<option value="GI">Gibraltar</option>
-									<option value="GR">Greece</option>
-									<option value="GL">Greenland</option>
-									<option value="GD">Grenada</option>
-									<option value="GP">Guadeloupe</option>
-									<option value="GU">Guam</option>
-									<option value="GT">Guatemala</option>
-									<option value="GG">Guernsey</option>
-									<option value="GN">Guinea</option>
-									<option value="GW">Guinea-bissau</option>
-									<option value="GY">Guyana</option>
-									<option value="HT">Haiti</option>
-									<option value="HM">Heard Island and Mcdonald Islands</option>
-									<option value="VA">Holy See (Vatican City State)</option>
-									<option value="HN">Honduras</option>
-									<option value="HK">Hong Kong</option>
-									<option value="HU">Hungary</option>
-									<option value="IS">Iceland</option>
-									<option value="IN">India</option>
-									<option value="ID">Indonesia</option>
-									<option value="IR">Iran, Islamic Republic of</option>
-									<option value="IQ">Iraq</option>
-									<option value="IE">Ireland</option>
-									<option value="IM">Isle of Man</option>
-									<option value="IL">Israel</option>
-									<option value="IT">Italy</option>
-									<option value="JM">Jamaica</option>
-									<option value="JP">Japan</option>
-									<option value="JE">Jersey</option>
-									<option value="JO">Jordan</option>
-									<option value="KZ">Kazakhstan</option>
-									<option value="KE">Kenya</option>
-									<option value="KI">Kiribati</option>
-									<option value="KP">Korea, Democratic People's Republic of</option>
-									<option value="KR">Korea, Republic of</option>
-									<option value="KW">Kuwait</option>
-									<option value="KG">Kyrgyzstan</option>
-									<option value="LA">Lao People's Democratic Republic</option>
-									<option value="LV">Latvia</option>
-									<option value="LB">Lebanon</option>
-									<option value="LS">Lesotho</option>
-									<option value="LR">Liberia</option>
-									<option value="LY">Libyan Arab Jamahiriya</option>
-									<option value="LI">Liechtenstein</option>
-									<option value="LT">Lithuania</option>
-									<option value="LU">Luxembourg</option>
-									<option value="MO">Macao</option>
-									<option value="MK">Macedonia, The Former Yugoslav Republic of</option>
-									<option value="MG">Madagascar</option>
-									<option value="MW">Malawi</option>
-									<option value="MY">Malaysia</option>
-									<option value="MV">Maldives</option>
-									<option value="ML">Mali</option>
-									<option value="MT">Malta</option>
-									<option value="MH">Marshall Islands</option>
-									<option value="MQ">Martinique</option>
-									<option value="MR">Mauritania</option>
-									<option value="MU">Mauritius</option>
-									<option value="YT">Mayotte</option>
-									<option value="MX">Mexico</option>
-									<option value="FM">Micronesia, Federated States of</option>
-									<option value="MD">Moldova, Republic of</option>
-									<option value="MC">Monaco</option>
-									<option value="MN">Mongolia</option>
-									<option value="ME">Montenegro</option>
-									<option value="MS">Montserrat</option>
-									<option value="MA">Morocco</option>
-									<option value="MZ">Mozambique</option>
-									<option value="MM">Myanmar</option>
-									<option value="NA">Namibia</option>
-									<option value="NR">Nauru</option>
-									<option value="NP">Nepal</option>
-									<option value="NL">Netherlands</option>
-									<option value="AN">Netherlands Antilles</option>
-									<option value="NC">New Caledonia</option>
-									<option value="NZ">New Zealand</option>
-									<option value="NI">Nicaragua</option>
-									<option value="NE">Niger</option>
-									<option value="NG">Nigeria</option>
-									<option value="NU">Niue</option>
-									<option value="NF">Norfolk Island</option>
-									<option value="MP">Northern Mariana Islands</option>
-									<option value="NO">Norway</option>
-									<option value="OM">Oman</option>
-									<option value="PK">Pakistan</option>
-									<option value="PW">Palau</option>
-									<option value="PS">Palestinian Territory, Occupied</option>
-									<option value="PA">Panama</option>
-									<option value="PG">Papua New Guinea</option>
-									<option value="PY">Paraguay</option>
-									<option value="PE">Peru</option>
-									<option value="PH">Philippines</option>
-									<option value="PN">Pitcairn</option>
-									<option value="PL">Poland</option>
-									<option value="PT">Portugal</option>
-									<option value="PR">Puerto Rico</option>
-									<option value="QA">Qatar</option>
-									<option value="RE">Reunion</option>
-									<option value="RO">Romania</option>
-									<option value="RU">Russian Federation</option>
-									<option value="RW">Rwanda</option>
-									<option value="SH">Saint Helena</option>
-									<option value="KN">Saint Kitts and Nevis</option>
-									<option value="LC">Saint Lucia</option>
-									<option value="PM">Saint Pierre and Miquelon</option>
-									<option value="VC">Saint Vincent and The Grenadines</option>
-									<option value="WS">Samoa</option>
-									<option value="SM">San Marino</option>
-									<option value="ST">Sao Tome and Principe</option>
-									<option value="SA">Saudi Arabia</option>
-									<option value="SN">Senegal</option>
-									<option value="RS">Serbia</option>
-									<option value="SC">Seychelles</option>
-									<option value="SL">Sierra Leone</option>
-									<option value="SG">Singapore</option>
-									<option value="SK">Slovakia</option>
-									<option value="SI">Slovenia</option>
-									<option value="SB">Solomon Islands</option>
-									<option value="SO">Somalia</option>
-									<option value="ZA">South Africa</option>
-									<option value="GS">South Georgia and The South Sandwich Islands</option>
-									<option value="ES">Spain</option>
-									<option value="LK">Sri Lanka</option>
-									<option value="SD">Sudan</option>
-									<option value="SR">Suriname</option>
-									<option value="SJ">Svalbard and Jan Mayen</option>
-									<option value="SZ">Swaziland</option>
-									<option value="SE">Sweden</option>
-									<option value="CH">Switzerland</option>
-									<option value="SY">Syrian Arab Republic</option>
-									<option value="TW">Taiwan, Province of China</option>
-									<option value="TJ">Tajikistan</option>
-									<option value="TZ">Tanzania, United Republic of</option>
-									<option value="TH">Thailand</option>
-									<option value="TL">Timor-leste</option>
-									<option value="TG">Togo</option>
-									<option value="TK">Tokelau</option>
-									<option value="TO">Tonga</option>
-									<option value="TT">Trinidad and Tobago</option>
-									<option value="TN">Tunisia</option>
-									<option value="TR">Turkey</option>
-									<option value="TM">Turkmenistan</option>
-									<option value="TC">Turks and Caicos Islands</option>
-									<option value="TV">Tuvalu</option>
-									<option value="UG">Uganda</option>
-									<option value="UA">Ukraine</option>
-									<option value="AE">United Arab Emirates</option>
-									<option value="GB">United Kingdom</option>
-									<option value="US">United States</option>
-									<option value="UM">United States Minor Outlying Islands</option>
-									<option value="UY">Uruguay</option>
-									<option value="UZ">Uzbekistan</option>
-									<option value="VU">Vanuatu</option>
-									<option value="VE">Venezuela</option>
-									<option value="VN">Viet Nam</option>
-									<option value="VG">Virgin Islands, British</option>
-									<option value="VI">Virgin Islands, U.S.</option>
-									<option value="WF">Wallis and Futuna</option>
-									<option value="EH">Western Sahara</option>
-									<option value="YE">Yemen</option>
-									<option value="ZM">Zambia</option>
-									<option value="ZW">Zimbabwe</option>
-									</select>									
-								</td>
-							</tr>
-							<tr>
-								<td class="label">Password</td>
-								<td>
-									<input type="password" name="password" id="password" maxlength="50" pattern=".{8,50}" required>
-									<span class="tiny">Minimum 8 characters</span>
-								</td>
-							</tr>
-							<tr>
-								<td class="label">Re-enter password</td>
-								<td>
-									<input type="password" name="password-check" id="password-check" maxlength="50" required>
+									<select name="country" required>
+									<option value="">Select a country...</option>
+									<? foreach (GetCountryList() as $code => $name) { ?>
+									<option value="<?=htmlspecialchars($code)?>" <? if ($code === $country) { echo "selected"; } ?>><?=htmlspecialchars($name)?></option>
+									<? } ?>
+									</select>
 								</td>
 							</tr>
 							<tr>
 								<td colspan="2" style="font-size:10pt; color: #444">
 									<br><br>
 									<b>Terms of Service</b>
-									<textarea style="width:100%; height:200px"><? readfile('license.txt')?></textarea><br>
-									<input type="checkbox" name="licenseagree" value="1" required>I agree to terms and conditions listed above
+									<textarea style="width:100%; height:200px" readonly><?=htmlspecialchars((string)@file_get_contents('license.txt'))?></textarea><br>
+									<label><input type="checkbox" name="licenseagree" value="1" required> I agree to the terms and conditions listed above</label>
 								</td>
 							</tr>
 							<tr>
@@ -640,27 +452,25 @@
 									<img id="captcha" src="scripts/securimage/securimage_show.php" alt="CAPTCHA Image" />
 									<br>
 									<span class="tiny">Enter the CAPTCHA code</span>
-									<input type="text" name="captcha_code" size="10" maxlength="6" />
+									<input type="text" name="captcha_code" size="10" maxlength="6" required autocomplete="off" />
 									<a href="#" style="font-size:9pt" onclick="document.getElementById('captcha').src = 'scripts/securimage/securimage_show.php?' + Math.random(); return false"><img src="images/refresh16.png" title="Get new image"></a>
 								</td>
 							</tr>
 							<tr>
 								<td colspan="2" align="center">
-									<input type="submit" value="Create Account" class="ui primary button">
+									<input type="submit" value="Sign up" class="ui primary button">
 								</td>
 							</tr>
 						</table>
 					</td>
 				</tr>
 			</table>
-			
+
 			</form>
-			
-		</div>
 		<?
 	}
-	
-	
+
+
 	/* -------------------------------------------- */
 	/* ------- ResetPasswordForm ------------------ */
 	/* -------------------------------------------- */

@@ -154,7 +154,8 @@
 	$c['enablewebexport'] = GetVariable("enablewebexport");
 
 	$c['setupips'] = GetVariable("setupips");
-	$c['allowsignup'] = GetVariable("allowsignup");
+	$c['allowselfsignup'] = GetVariable("allowselfsignup");
+	$c['allowselfsignupdomains'] = GetVariable("allowselfsignupdomains");
 
 	$c['backupsize'] = GetVariable("backupsize");
 	$c['backupdevice'] = GetVariable("backupdevice");

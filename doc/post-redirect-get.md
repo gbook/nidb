@@ -80,5 +80,6 @@ for the reference implementation.
 | `subjects.php` | 11 | ✅ |
 | `templates.php` | 6 | ✅ |
 | `users.php` | 3 | ✅ |
+| `v.php` | 1 | ✅ |
 
 _Regenerated 2026-11-10 by `tools/track-php-conventions.sh`. Counts are a guide; the ✅/⬜ status is preserved across runs._

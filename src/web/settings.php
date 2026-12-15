@@ -130,7 +130,8 @@
     $c['displayrecentstudydays'] = GetVariable("displayrecentstudydays");
 
     $c['setupips'] = GetVariable("setupips");
-    $c['allowsignup'] = GetVariable("allowsignup");
+    $c['allowselfsignup'] = GetVariable("allowselfsignup");
+    $c['allowselfsignupdomains'] = GetVariable("allowselfsignupdomains");
 
     $c['backupsize'] = GetVariable("backupsize");
     $c['backupstagingdir'] = GetVariable("backupstagingdir");

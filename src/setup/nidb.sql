@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost
--- Generation Time: Dec 10, 2026 at 08:23 PM
+-- Generation Time: Dec 15, 2026 at 03:59 PM
 -- Server version: 10.5.29-MariaDB
 -- PHP Version: 8.3.33
 
@@ -3185,6 +3185,20 @@ CREATE TABLE `search_history` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `signup_attempts`
+--
+
+CREATE TABLE `signup_attempts` (
+  `attempt_id` int(11) NOT NULL,
+  `client_ip` varchar(45) NOT NULL,
+  `attempt_date` datetime NOT NULL DEFAULT current_timestamp(),
+  `email_hash` char(64) DEFAULT NULL,
+  `emailed` tinyint(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `snps`
 --
 
@@ -3709,11 +3723,15 @@ CREATE TABLE `users_pending` (
   `user_institution` varchar(255) NOT NULL,
   `user_country` varchar(255) NOT NULL,
   `user_email` varchar(100) DEFAULT NULL,
-  `emailkey` varchar(255) NOT NULL,
-  `signupdate` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `emailkey` varchar(255) DEFAULT NULL,
+  `signupdate` timestamp NOT NULL DEFAULT current_timestamp(),
   `user_firstname` varchar(255) NOT NULL,
   `user_midname` varchar(255) NOT NULL,
-  `user_lastname` varchar(255) NOT NULL
+  `user_lastname` varchar(255) NOT NULL,
+  `key_expires` datetime DEFAULT NULL,
+  `email_verified` tinyint(1) NOT NULL DEFAULT 0,
+  `verify_date` datetime DEFAULT NULL,
+  `last_email_sent` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci ROW_FORMAT=DYNAMIC;
 
 -- --------------------------------------------------------
@@ -4941,6 +4959,14 @@ ALTER TABLE `search_history`
   ADD PRIMARY KEY (`searchhistory_id`);
 
 --
+-- Indexes for table `signup_attempts`
+--
+ALTER TABLE `signup_attempts`
+  ADD PRIMARY KEY (`attempt_id`),
+  ADD KEY `idx_ip_date` (`client_ip`,`attempt_date`),
+  ADD KEY `idx_email_date` (`email_hash`,`attempt_date`);
+
+--
 -- Indexes for table `snps`
 --
 ALTER TABLE `snps`
@@ -5125,7 +5151,8 @@ ALTER TABLE `users`
 ALTER TABLE `users_pending`
   ADD PRIMARY KEY (`user_id`),
   ADD UNIQUE KEY `user_email` (`user_email`),
-  ADD UNIQUE KEY `username` (`username`);
+  ADD UNIQUE KEY `username` (`username`),
+  ADD UNIQUE KEY `uq_pending_email` (`user_email`);
 
 --
 -- Indexes for table `user_instance`
@@ -6051,6 +6078,12 @@ ALTER TABLE `saved_search`
 --
 ALTER TABLE `search_history`
   MODIFY `searchhistory_id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `signup_attempts`
+--
+ALTER TABLE `signup_attempts`
+  MODIFY `attempt_id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `snps`

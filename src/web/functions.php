@@ -653,6 +653,293 @@
 	
 	
 	/* -------------------------------------------- */
+	/* ------- CheckSignupDetails ----------------- */
+	/* -------------------------------------------- */
+	/* checks the details a person gives when they self-signup (signup.php) and when they verify their
+	   address (v.php). Values should already be trimmed. Returns "" if they are OK, or an error message */
+	function CheckSignupDetails($firstname, $midname, $lastname, $institution, $country) {
+		$fields = array(
+			array((string)$firstname, "First name", 50, true),
+			array((string)$midname, "Middle name", 50, false),
+			array((string)$lastname, "Last name", 50, true),
+			array((string)$institution, "Institution", 100, true)
+		);
+		foreach ($fields as list($value, $label, $maxlen, $required)) {
+			if (($required) && ($value == "")) {
+				return "$label was blank";
+			}
+			/* no invalid UTF-8 or control characters (newlines, tabs, NUL); they have no place in a name and
+			   could be used to forge lines in the emails these values appear in */
+			if (($value != "") && ((!mb_check_encoding($value, 'UTF-8')) || (preg_match('/[\x00-\x1F\x7F]/', $value)))) {
+				return "$label contains characters that are not allowed";
+			}
+			if (mb_strlen($value, 'UTF-8') > $maxlen) {
+				return "$label is too long (maximum $maxlen characters)";
+			}
+		}
+		if (!array_key_exists((string)$country, GetCountryList())) {
+			return "Select a country";
+		}
+		return "";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- GetCountryList --------------------- */
+	/* -------------------------------------------- */
+	/* returns the ISO 3166 code => name list used by the self-signup forms (signup.php, v.php). The
+	   code is what is stored in user_country, and submitted values are checked against this list */
+	function GetCountryList() {
+		return array(
+			"AF" => "Afghanistan",
+			"AX" => "Åland Islands",
+			"AL" => "Albania",
+			"DZ" => "Algeria",
+			"AS" => "American Samoa",
+			"AD" => "Andorra",
+			"AO" => "Angola",
+			"AI" => "Anguilla",
+			"AQ" => "Antarctica",
+			"AG" => "Antigua and Barbuda",
+			"AR" => "Argentina",
+			"AM" => "Armenia",
+			"AW" => "Aruba",
+			"AU" => "Australia",
+			"AT" => "Austria",
+			"AZ" => "Azerbaijan",
+			"BS" => "Bahamas",
+			"BH" => "Bahrain",
+			"BD" => "Bangladesh",
+			"BB" => "Barbados",
+			"BY" => "Belarus",
+			"BE" => "Belgium",
+			"BZ" => "Belize",
+			"BJ" => "Benin",
+			"BM" => "Bermuda",
+			"BT" => "Bhutan",
+			"BO" => "Bolivia",
+			"BA" => "Bosnia and Herzegovina",
+			"BW" => "Botswana",
+			"BV" => "Bouvet Island",
+			"BR" => "Brazil",
+			"IO" => "British Indian Ocean Territory",
+			"BN" => "Brunei Darussalam",
+			"BG" => "Bulgaria",
+			"BF" => "Burkina Faso",
+			"BI" => "Burundi",
+			"KH" => "Cambodia",
+			"CM" => "Cameroon",
+			"CA" => "Canada",
+			"CV" => "Cape Verde",
+			"KY" => "Cayman Islands",
+			"CF" => "Central African Republic",
+			"TD" => "Chad",
+			"CL" => "Chile",
+			"CN" => "China",
+			"CX" => "Christmas Island",
+			"CC" => "Cocos (Keeling) Islands",
+			"CO" => "Colombia",
+			"KM" => "Comoros",
+			"CG" => "Congo",
+			"CD" => "Congo, The Democratic Republic of The",
+			"CK" => "Cook Islands",
+			"CR" => "Costa Rica",
+			"CI" => "Cote D'ivoire",
+			"HR" => "Croatia",
+			"CU" => "Cuba",
+			"CY" => "Cyprus",
+			"CZ" => "Czech Republic",
+			"DK" => "Denmark",
+			"DJ" => "Djibouti",
+			"DM" => "Dominica",
+			"DO" => "Dominican Republic",
+			"EC" => "Ecuador",
+			"EG" => "Egypt",
+			"SV" => "El Salvador",
+			"GQ" => "Equatorial Guinea",
+			"ER" => "Eritrea",
+			"EE" => "Estonia",
+			"ET" => "Ethiopia",
+			"FK" => "Falkland Islands (Malvinas)",
+			"FO" => "Faroe Islands",
+			"FJ" => "Fiji",
+			"FI" => "Finland",
+			"FR" => "France",
+			"GF" => "French Guiana",
+			"PF" => "French Polynesia",
+			"TF" => "French Southern Territories",
+			"GA" => "Gabon",
+			"GM" => "Gambia",
+			"GE" => "Georgia",
+			"DE" => "Germany",
+			"GH" => "Ghana",
+			"GI" => "Gibraltar",
+			"GR" => "Greece",
+			"GL" => "Greenland",
+			"GD" => "Grenada",
+			"GP" => "Guadeloupe",
+			"GU" => "Guam",
+			"GT" => "Guatemala",
+			"GG" => "Guernsey",
+			"GN" => "Guinea",
+			"GW" => "Guinea-bissau",
+			"GY" => "Guyana",
+			"HT" => "Haiti",
+			"HM" => "Heard Island and Mcdonald Islands",
+			"VA" => "Holy See (Vatican City State)",
+			"HN" => "Honduras",
+			"HK" => "Hong Kong",
+			"HU" => "Hungary",
+			"IS" => "Iceland",
+			"IN" => "India",
+			"ID" => "Indonesia",
+			"IR" => "Iran, Islamic Republic of",
+			"IQ" => "Iraq",
+			"IE" => "Ireland",
+			"IM" => "Isle of Man",
+			"IL" => "Israel",
+			"IT" => "Italy",
+			"JM" => "Jamaica",
+			"JP" => "Japan",
+			"JE" => "Jersey",
+			"JO" => "Jordan",
+			"KZ" => "Kazakhstan",
+			"KE" => "Kenya",
+			"KI" => "Kiribati",
+			"KP" => "Korea, Democratic People's Republic of",
+			"KR" => "Korea, Republic of",
+			"KW" => "Kuwait",
+			"KG" => "Kyrgyzstan",
+			"LA" => "Lao People's Democratic Republic",
+			"LV" => "Latvia",
+			"LB" => "Lebanon",
+			"LS" => "Lesotho",
+			"LR" => "Liberia",
+			"LY" => "Libyan Arab Jamahiriya",
+			"LI" => "Liechtenstein",
+			"LT" => "Lithuania",
+			"LU" => "Luxembourg",
+			"MO" => "Macao",
+			"MK" => "Macedonia, The Former Yugoslav Republic of",
+			"MG" => "Madagascar",
+			"MW" => "Malawi",
+			"MY" => "Malaysia",
+			"MV" => "Maldives",
+			"ML" => "Mali",
+			"MT" => "Malta",
+			"MH" => "Marshall Islands",
+			"MQ" => "Martinique",
+			"MR" => "Mauritania",
+			"MU" => "Mauritius",
+			"YT" => "Mayotte",
+			"MX" => "Mexico",
+			"FM" => "Micronesia, Federated States of",
+			"MD" => "Moldova, Republic of",
+			"MC" => "Monaco",
+			"MN" => "Mongolia",
+			"ME" => "Montenegro",
+			"MS" => "Montserrat",
+			"MA" => "Morocco",
+			"MZ" => "Mozambique",
+			"MM" => "Myanmar",
+			"NA" => "Namibia",
+			"NR" => "Nauru",
+			"NP" => "Nepal",
+			"NL" => "Netherlands",
+			"AN" => "Netherlands Antilles",
+			"NC" => "New Caledonia",
+			"NZ" => "New Zealand",
+			"NI" => "Nicaragua",
+			"NE" => "Niger",
+			"NG" => "Nigeria",
+			"NU" => "Niue",
+			"NF" => "Norfolk Island",
+			"MP" => "Northern Mariana Islands",
+			"NO" => "Norway",
+			"OM" => "Oman",
+			"PK" => "Pakistan",
+			"PW" => "Palau",
+			"PS" => "Palestinian Territory, Occupied",
+			"PA" => "Panama",
+			"PG" => "Papua New Guinea",
+			"PY" => "Paraguay",
+			"PE" => "Peru",
+			"PH" => "Philippines",
+			"PN" => "Pitcairn",
+			"PL" => "Poland",
+			"PT" => "Portugal",
+			"PR" => "Puerto Rico",
+			"QA" => "Qatar",
+			"RE" => "Reunion",
+			"RO" => "Romania",
+			"RU" => "Russian Federation",
+			"RW" => "Rwanda",
+			"SH" => "Saint Helena",
+			"KN" => "Saint Kitts and Nevis",
+			"LC" => "Saint Lucia",
+			"PM" => "Saint Pierre and Miquelon",
+			"VC" => "Saint Vincent and The Grenadines",
+			"WS" => "Samoa",
+			"SM" => "San Marino",
+			"ST" => "Sao Tome and Principe",
+			"SA" => "Saudi Arabia",
+			"SN" => "Senegal",
+			"RS" => "Serbia",
+			"SC" => "Seychelles",
+			"SL" => "Sierra Leone",
+			"SG" => "Singapore",
+			"SK" => "Slovakia",
+			"SI" => "Slovenia",
+			"SB" => "Solomon Islands",
+			"SO" => "Somalia",
+			"ZA" => "South Africa",
+			"GS" => "South Georgia and The South Sandwich Islands",
+			"ES" => "Spain",
+			"LK" => "Sri Lanka",
+			"SD" => "Sudan",
+			"SR" => "Suriname",
+			"SJ" => "Svalbard and Jan Mayen",
+			"SZ" => "Swaziland",
+			"SE" => "Sweden",
+			"CH" => "Switzerland",
+			"SY" => "Syrian Arab Republic",
+			"TW" => "Taiwan, Province of China",
+			"TJ" => "Tajikistan",
+			"TZ" => "Tanzania, United Republic of",
+			"TH" => "Thailand",
+			"TL" => "Timor-leste",
+			"TG" => "Togo",
+			"TK" => "Tokelau",
+			"TO" => "Tonga",
+			"TT" => "Trinidad and Tobago",
+			"TN" => "Tunisia",
+			"TR" => "Turkey",
+			"TM" => "Turkmenistan",
+			"TC" => "Turks and Caicos Islands",
+			"TV" => "Tuvalu",
+			"UG" => "Uganda",
+			"UA" => "Ukraine",
+			"AE" => "United Arab Emirates",
+			"GB" => "United Kingdom",
+			"US" => "United States",
+			"UM" => "United States Minor Outlying Islands",
+			"UY" => "Uruguay",
+			"UZ" => "Uzbekistan",
+			"VU" => "Vanuatu",
+			"VE" => "Venezuela",
+			"VN" => "Viet Nam",
+			"VG" => "Virgin Islands, British",
+			"VI" => "Virgin Islands, U.S.",
+			"WF" => "Wallis and Futuna",
+			"EH" => "Western Sahara",
+			"YE" => "Yemen",
+			"ZM" => "Zambia",
+			"ZW" => "Zimbabwe",
+		);
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- IsValidUsername -------------------- */
 	/* -------------------------------------------- */
 	/* returns true if $username may be used for a new or renamed account: 1-45 characters
@@ -4468,10 +4755,16 @@
 							<td>Comma separated list of IP addresses from which the setup and update functionality can be accessed. Example <code>127.0.0.1, 10.24.1.1</code> Your current IP address is <code><?=$_SERVER['REMOTE_ADDR']?></code></td>
 						</tr>
 						<tr>
-							<td class="right aligned tt">allowsignup</td>
-							<td><input type="checkbox" name="allowsignup" value="1" <? if (($GLOBALS['cfg']['allowsignup'] ?? '1') == '1') { echo "checked"; } ?>></td>
+							<td class="right aligned tt">allowselfsignup</td>
+							<td><input type="checkbox" name="allowselfsignup" value="1" <? if (($GLOBALS['cfg']['allowselfsignup'] ?? '0') == '1') { echo "checked"; } ?>></td>
 							<td></td>
-							<td>Allow people to create their own account on the signup page. New accounts are created disabled, and an admin must enable them (the <code>adminemail</code> address is notified)</td>
+							<td>Allow people to sign up on the signup page. Off unless checked. A signup has no access of any kind: the person verifies their email address and chooses a password, then an admin approves or rejects it on the <b>Pending Signups</b> tab of the users page (the <code>adminemail</code> address is notified). Signups that aren't approved are deleted after 7 days. Turning this off also stops outstanding verification links from working</td>
+						</tr>
+						<tr>
+							<td class="right aligned tt">allowselfsignupdomains</td>
+							<td><input type="text" name="allowselfsignupdomains" value="<?=htmlspecialchars($GLOBALS['cfg']['allowselfsignupdomains'] ?? '')?>"></td>
+							<td></td>
+							<td>Only allow signups from these email domains (comma separated, exact match, e.g. <code>hhchealth.org, uconn.edu</code>). Blank allows any domain. Other addresses see the same message as everyone else, and nothing is emailed to them</td>
 						</tr>
 
 						<tr>
@@ -4941,6 +5234,11 @@
 			}
 		}
 		
+		/* self-signup is off unless explicitly on. The domain list may only hold domain characters, commas
+		   and spaces, so it can't break the config file's one-line format */
+		$allowselfsignup = ((($allowselfsignup ?? '') == '1') ? '1' : '0');
+		$allowselfsignupdomains = strtolower(trim(preg_replace('/[^A-Za-z0-9., -]/', '', (string)($allowselfsignupdomains ?? ''))));
+
 		/* fill in missing values with defaults */
 		if ($modulefileiothreads == "") { $modulefileiothreads = 1; }
 		if ($moduleexportthreads == "") { $moduleexportthreads = 2; }
@@ -5074,7 +5372,8 @@
 
 # ----- security options -----
 [setupips] = $setupips
-[allowsignup] = $allowsignup
+[allowselfsignup] = $allowselfsignup
+[allowselfsignupdomains] = $allowselfsignupdomains
 
 # ----- backup options -----
 [backupsize] = $backupsize

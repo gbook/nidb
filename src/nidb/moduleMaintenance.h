@@ -34,6 +34,7 @@ public:
 private:
     bool DumpSQLDatabase(QString &filename, qint64 &size, bool &skipped, QString &m);
     bool CleanOldSQLDumps(int days, int keepNewest, qint64 &numFiles, qint64 &numBytes, QString &m);
+    bool CleanSelfSignups(qint64 &numPending, qint64 &numAttempts, QString &m);
 
     nidb *n;
 };

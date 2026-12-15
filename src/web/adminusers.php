@@ -48,8 +48,10 @@
 	else {
 		/* ----- setup variables ----- */
 		/* mutating actions require a POST with this session's CSRF token (N89) */
-		$action = GetSafeAction(array('add', 'update', 'delete', 'enable', 'disable', 'resetpassword'));
+		$action = GetSafeAction(array('add', 'update', 'delete', 'enable', 'disable', 'resetpassword', 'approvesignup', 'rejectsignup'));
 		$id = (int)GetVariable("id");
+		$pendingid = (int)GetVariable("pendingid");
+		$approveinstanceid = (int)GetVariable("approveinstanceid");
 		$username = GetVariable("username");
 		$password = GetVariable("password");
 		$fullname = GetVariable("fullname");
@@ -121,6 +123,18 @@
 			case 'delete':
 				ob_start();
 				DeleteUser($id);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo("adminusers.php");
+				break;
+			case 'approvesignup':
+				ob_start();
+				ApproveSignup($pendingid, $approveinstanceid);
+				$_SESSION['flash'] = ob_get_clean();
+				RedirectTo("adminusers.php");
+				break;
+			case 'rejectsignup':
+				ob_start();
+				RejectSignup($pendingid);
 				$_SESSION['flash'] = ob_get_clean();
 				RedirectTo("adminusers.php");
 				break;
@@ -507,6 +521,237 @@
 	}
 	
 	
+	/* -------------------------------------------- */
+	/* ------- ApproveSignup ---------------------- */
+	/* -------------------------------------------- */
+	/* turns a verified self-signup (users_pending, see signup.php and v.php) into an enabled Standard
+	   account in instance $instanceid, and deletes the pending row. This is the only place a self-signup
+	   becomes an account. Done in a transaction with the pending row locked, so two admins approving at
+	   once can't create two accounts */
+	function ApproveSignup($pendingid, $instanceid) {
+		$pendingid = (int)$pendingid;
+		$instanceid = (int)$instanceid;
+
+		$sqlstring = "select instance_name from instance where instance_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $instanceid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$instanceid]);
+		$inst = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		mysqli_stmt_close($stmt);
+		if (!$inst) {
+			Error("Select the instance the new account should belong to. The signup was not approved.");
+			return;
+		}
+
+		MySQLiQuery("start transaction", __FILE__, __LINE__);
+
+		/* only verified signups that haven't expired (7 days) can be approved */
+		$sqlstring = "select * from users_pending where user_id = ? and email_verified = 1 and password is not null and signupdate >= date_sub(now(), interval 7 day) for update";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $pendingid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$pendingid]);
+		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		mysqli_stmt_close($stmt);
+		if (!$row) {
+			MySQLiQuery("rollback", __FILE__, __LINE__);
+			Error("That signup was not found. It may have been approved or rejected already, expired, or not been verified yet.");
+			return;
+		}
+
+		$username = (string)$row['username'];
+		$email = (string)$row['user_email'];
+		if ((!IsValidUsername($username)) || (strcasecmp($username, $email) != 0)) {
+			MySQLiQuery("rollback", __FILE__, __LINE__);
+			Error("The signup for " . htmlspecialchars($email) . " has an invalid username, so it was not approved. Reject it.");
+			return;
+		}
+
+		/* the address may have become an account another way since the signup */
+		$sqlstring = "select count(*) 'count' from users where username = ? or user_email = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ss', $username, $email);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username, $email]);
+		$existing = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		mysqli_stmt_close($stmt);
+		if ((int)$existing['count'] > 0) {
+			MySQLiQuery("rollback", __FILE__, __LINE__);
+			Error("An account with the username or email " . htmlspecialchars($email) . " already exists, so the signup was not approved. Reject it.");
+			return;
+		}
+
+		$fullname = trim((string)$row['user_fullname']);
+		if ($fullname == "") {
+			$fullname = trim(preg_replace('/\s+/', ' ', $row['user_firstname'] . " " . $row['user_midname'] . " " . $row['user_lastname']));
+		}
+
+		/* the password column already holds the sha1 the person chose in v.php (N109), so it is copied as is.
+		   The account is enabled, not an admin, with no project permissions (those are given by hand) */
+		$sqlstring = "insert into users (username, password, login_type, user_instanceid, user_fullname, user_firstname, user_midname, user_lastname, user_institution, user_country, user_email, user_email2, user_address1, user_address2, user_city, user_state, user_zip, user_phone1, user_phone2, user_website, user_dept, user_lastlogin, user_logincount, user_enabled, user_isadmin, sendmail_dailysummary) values (?, ?, 'Standard', ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', '', '', '', '', '', '', null, 0, 1, 0, 0)";
+		$params = [$username, $row['password'], $instanceid, $fullname, $row['user_firstname'], $row['user_midname'], $row['user_lastname'], $row['user_institution'], $row['user_country'], $email];
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ssisssssss', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username, '[password]', $instanceid, $fullname, $row['user_firstname'], $row['user_midname'], $row['user_lastname'], $row['user_institution'], $row['user_country'], $email]);
+		$newuserid = (int)mysqli_insert_id($GLOBALS['linki']);
+		mysqli_stmt_close($stmt);
+
+		$sqlstring = "insert into user_instance (user_id, instance_id, isdefaultinstance, instance_joinrequest) values (?, ?, 1, 0)";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ii', $newuserid, $instanceid);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$newuserid, $instanceid]);
+		mysqli_stmt_close($stmt);
+
+		$sqlstring = "delete from users_pending where user_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $pendingid);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$pendingid]);
+		mysqli_stmt_close($stmt);
+
+		LogSignupDecision('selfsignupapproved', $newuserid, $instanceid, "Approved the self-signup for $email (pending id $pendingid) into instance " . $inst['instance_name']);
+
+		MySQLiQuery("commit", __FILE__, __LINE__);
+
+		$siteurl = $GLOBALS['cfg']['siteurl'] ?? '';
+		$body = "<b>Your NiDB account has been approved</b><br><br>You can now log in to $siteurl with your email address and the password you chose: <a href=\"$siteurl/login.php\">$siteurl/login.php</a><br><br>An administrator gives access to projects separately.";
+		$sent = SendEmail($email, 'Your NiDB account has been approved', $body, 0);
+
+		Notice("The signup for " . htmlspecialchars($email) . " was approved, and the account was added to the " . htmlspecialchars($inst['instance_name']) . " instance. It has no project permissions yet." . ($sent ? "" : " The approval email could not be sent; let the person know yourself."));
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- RejectSignup ----------------------- */
+	/* -------------------------------------------- */
+	/* deletes a pending self-signup (verified or not). Nothing is emailed to the person; the only record
+	   kept is the changelog entry */
+	function RejectSignup($pendingid) {
+		$pendingid = (int)$pendingid;
+
+		$sqlstring = "select user_email from users_pending where user_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $pendingid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$pendingid]);
+		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		mysqli_stmt_close($stmt);
+		if (!$row) {
+			Error("That signup was not found. It may have been approved or rejected already, or expired.");
+			return;
+		}
+		$email = (string)$row['user_email'];
+
+		$sqlstring = "delete from users_pending where user_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $pendingid);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$pendingid]);
+		$deleted = mysqli_stmt_affected_rows($stmt);
+		mysqli_stmt_close($stmt);
+
+		if ($deleted > 0) {
+			LogSignupDecision('selfsignuprejected', null, null, "Rejected the self-signup for $email (pending id $pendingid)");
+		}
+		Notice("The signup for " . htmlspecialchars($email) . " was rejected and deleted");
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- LogSignupDecision ------------------ */
+	/* -------------------------------------------- */
+	/* records who approved or rejected a self-signup in the changelog table */
+	function LogSignupDecision($event, $affecteduserid, $instanceid, $desc) {
+		$performingid = (int)($_SESSION['userid'] ?? 0);
+		$performingname = substr((string)($_SESSION['username'] ?? ''), 0, 50);
+		$sqlstring = "insert into changelog (performing_userid, performing_username, affected_userid, affected_instanceid1, change_datetime, change_event, change_desc) values (?, ?, ?, ?, now(), ?, ?)";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'isiiss', $performingid, $performingname, $affecteduserid, $instanceid, $event, $desc);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$performingid, $performingname, $affecteduserid, $instanceid, $event, $desc]);
+		mysqli_stmt_close($stmt);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- GetPendingSignups ------------------ */
+	/* -------------------------------------------- */
+	/* returns the self-signups from the last 7 days, verified ones first */
+	function GetPendingSignups() {
+		$rows = array();
+		$result = MySQLiQuery("select user_id, user_email, user_fullname, user_firstname, user_midname, user_lastname, user_institution, user_country, signupdate, email_verified, verify_date, date_add(signupdate, interval 7 day) 'expires' from users_pending where signupdate >= date_sub(now(), interval 7 day) order by email_verified desc, signupdate", __FILE__, __LINE__);
+		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+			$rows[] = $row;
+		}
+		return $rows;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DisplayPendingSignups -------------- */
+	/* -------------------------------------------- */
+	/* the Pending Signups tab: self-signups from the last 7 days. Verified ones can be approved into an
+	   instance, and any can be rejected. $rows comes from GetPendingSignups() */
+	function DisplayPendingSignups($rows) {
+		$countries = GetCountryList();
+
+		$instances = array();
+		$defaultinstanceid = 0;
+		$result = MySQLiQuery("select instance_id, instance_name, instance_default from instance order by instance_name", __FILE__, __LINE__);
+		while ($inst = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+			$instances[(int)$inst['instance_id']] = $inst['instance_name'];
+			if ($inst['instance_default'] == 1) { $defaultinstanceid = (int)$inst['instance_id']; }
+		}
+		?>
+		<p style="color: #555">People who signed up on the signup page. They have no access of any kind until approved here. Signups are deleted 7 days after they were made, whether or not they were verified. Approving creates an enabled account in the instance you choose, with no project permissions. Rejecting deletes the signup and sends no email.</p>
+		<table id="table-fourth" class="ui celled selectable compact table">
+			<thead>
+				<th align="left">Email</th>
+				<th>Full name</th>
+				<th>Institution</th>
+				<th>Country</th>
+				<th>Signed up</th>
+				<th>Email verified</th>
+				<th>Deleted after</th>
+				<th>Action</th>
+			</thead>
+			<tbody>
+			<? foreach ($rows as $row) {
+				$pendingid = (int)$row['user_id'];
+				$email = trim((string)$row['user_email']);
+				$fullname = trim((string)$row['user_fullname']);
+				if ($fullname == "") {
+					$fullname = trim(preg_replace('/\s+/', ' ', $row['user_firstname'] . " " . $row['user_midname'] . " " . $row['user_lastname']));
+				}
+				$verified = ((int)$row['email_verified'] == 1);
+				?>
+				<tr data-username="<?=htmlspecialchars($email)?>" data-fullname="<?=htmlspecialchars($fullname)?>" data-email="<?=htmlspecialchars($email)?>">
+					<td><?=htmlspecialchars($email)?></td>
+					<td><?=htmlspecialchars($fullname)?></td>
+					<td><?=htmlspecialchars((string)$row['user_institution'])?></td>
+					<td><?=htmlspecialchars($countries[$row['user_country']] ?? (string)$row['user_country'])?></td>
+					<td><?=htmlspecialchars((string)$row['signupdate'])?></td>
+					<td><? if ($verified) { ?><i class="green check icon"></i><?=htmlspecialchars((string)$row['verify_date'])?><? } else { ?><span style="color: #888">Not yet</span><? } ?></td>
+					<td><?=htmlspecialchars((string)$row['expires'])?></td>
+					<td style="white-space: nowrap">
+						<? if ($verified) { ?>
+						<form method="post" action="adminusers.php" style="display: inline" onsubmit="return confirm(<?=htmlspecialchars(json_encode("Approve the signup for $email? They will be able to log in."), ENT_QUOTES)?>)">
+							<?=CSRFTokenField()?>
+							<input type="hidden" name="action" value="approvesignup">
+							<input type="hidden" name="pendingid" value="<?=$pendingid?>">
+							<select name="approveinstanceid" required>
+								<option value="">Instance...</option>
+								<? foreach ($instances as $instid => $instname) { ?>
+								<option value="<?=$instid?>" <? if ($instid == $defaultinstanceid) { echo "selected"; } ?>><?=htmlspecialchars($instname)?></option>
+								<? } ?>
+							</select>
+							<button type="submit" class="ui small green button">Approve</button>
+						</form>
+						<? } ?>
+						<? PostActionButton("adminusers.php", array('action' => 'rejectsignup', 'pendingid' => $pendingid), 'Reject', 'ui small red basic button', "Reject and delete the signup for $email? No email is sent."); ?>
+					</td>
+				</tr>
+			<? } ?>
+			</tbody>
+		</table>
+		<?
+	}
+
+
 	/* -------------------------------------------- */
 	/* ------- DisplayUserForm -------------------- */
 	/* -------------------------------------------- */
@@ -963,6 +1208,11 @@
 	function DisplayUserList() {
 		ShowFlashMessage(); /* show any message from a mutating action that redirected here (PRG) */
 		$viewerissiteadmin = isSiteAdmin();
+		$pendingsignups = GetPendingSignups();
+		$numverified = 0;
+		foreach ($pendingsignups as $p) {
+			if ((int)$p['email_verified'] == 1) { $numverified++; }
+		}
 	?>
 
 	<script>
@@ -977,6 +1227,7 @@
 				{ tableId: 'table-first',  badgeId: 'badge-first'  },
 				{ tableId: 'table-second', badgeId: 'badge-second' },
 				{ tableId: 'table-third',  badgeId: 'badge-third'  },
+				{ tableId: 'table-fourth', badgeId: 'badge-fourth' },
 			];
 			tabs.forEach(function(tab) {
 				var table = document.getElementById(tab.tableId);
@@ -1016,6 +1267,7 @@
 		<a class="item active" data-tab="first">Users in the <?=$_SESSION['instancename']?> Instance &nbsp;<span id="badge-first" class="ui label" style="display:none"></span></a>
 		<a class="item" data-tab="second">All Other Users &nbsp;<span id="badge-second" class="ui label" style="display:none"></span></a>
 		<a class="item" data-tab="third">Deleted Users &nbsp;<span id="badge-third" class="ui label" style="display:none"></span></a>
+		<a class="item" data-tab="fourth">Pending Signups <? if ($numverified > 0) { ?><span class="ui orange circular label" title="Verified signups waiting for approval"><?=$numverified?></span><? } ?> &nbsp;<span id="badge-fourth" class="ui label" style="display:none"></span></a>
 	</div>
 	<div class="ui bottom attached tab segment active" data-tab="first">
 		<table id="table-first" class="ui celled selectable compact table">
@@ -1156,6 +1408,9 @@
 				<? } ?>
 			</tbody>
 		</table>
+	</div>
+	<div class="ui bottom attached tab segment" data-tab="fourth">
+		<? DisplayPendingSignups($pendingsignups); ?>
 	</div>
 	<?
 	}

@@ -98,6 +98,19 @@ int moduleMaintenance::Run() {
         n->Log(QString("Error while cleaning logdir [%1]. Cleaned %2 files and %3 bytes. Message [%4].").arg(n->cfg["logdir"]).arg(numFiles).arg(numBytes).arg(m));
     }
 
+    /* ----- self-signup cleanup -----
+       pending signups that weren't approved within 7 days, and the signup rate-limit records. Runs before the
+       database backup, which returns early when cfg[backupdir] is blank */
+    m.clear();
+    qint64 numPending(0), numAttempts(0);
+    if (CleanSelfSignups(numPending, numAttempts, m)) {
+        n->Log(QString("Cleaned self-signups. Deleted %1 pending signups older than 7 days and %2 signup attempt records older than 1 day.").arg(numPending).arg(numAttempts));
+    }
+    else {
+        keepLog = true;
+        n->Log(QString("Error while cleaning self-signups. Deleted %1 pending signups and %2 signup attempt records. Message [%3].").arg(numPending).arg(numAttempts).arg(m));
+    }
+
     /* ----- database backup -----
        a blank cfg[backupdir] means database dumps are not configured on this site. Treat that as disabled rather
        than as an error, so the log isn't kept on every run */
@@ -146,6 +159,48 @@ int moduleMaintenance::Run() {
 
     n->Log("Leaving the maintenance module");
     return keepLog;
+}
+
+
+/* ---------------------------------------------------------- */
+/* --------- CleanSelfSignups ------------------------------- */
+/* ---------------------------------------------------------- */
+/**
+ * @brief moduleMaintenance::CleanSelfSignups Delete self-signups (users_pending rows, see signup.php, v.php and
+ * adminusers.php in the web code) made more than 7 days ago, verified or not. A signup is never an account until an
+ * admin approves it, which moves it to the users table, so deleting a pending row removes every trace of the
+ * signup. Also deletes signup_attempts rows (the per-client and per-address rate limits on signup.php) older than
+ * 1 day; the longest limit window is 1 hour. The web pages also ignore signups older than 7 days, so how often this
+ * runs only affects how long the rows stay in the table.
+ * @param numPending [return] Number of users_pending rows deleted
+ * @param numAttempts [return] Number of signup_attempts rows deleted
+ * @param m [return] Error message if unsuccessful
+ * @return true if successful, false otherwise
+ */
+bool moduleMaintenance::CleanSelfSignups(qint64 &numPending, qint64 &numAttempts, QString &m) {
+    numPending = 0;
+    numAttempts = 0;
+    bool ok(false);
+
+    QSqlQuery q;
+    q.prepare("delete from users_pending where signupdate < date_sub(now(), interval 7 day)");
+    n->SQLQuery(q, __FUNCTION__, __FILE__, __LINE__, &ok);
+    if (!ok) {
+        m = "Unable to delete old rows from users_pending";
+        return false;
+    }
+    numPending = q.numRowsAffected();
+
+    QSqlQuery q2;
+    q2.prepare("delete from signup_attempts where attempt_date < date_sub(now(), interval 1 day)");
+    n->SQLQuery(q2, __FUNCTION__, __FILE__, __LINE__, &ok);
+    if (!ok) {
+        m = "Unable to delete old rows from signup_attempts";
+        return false;
+    }
+    numAttempts = q2.numRowsAffected();
+
+    return true;
 }
 
 

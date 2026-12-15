@@ -13,10 +13,10 @@ Reference count of every configuration variable against the PHP and C++ code bas
 
 | Metric | Value |
 |---|---:|
-| Config variables defined in writer | 105 |
-| Total references | 741 (PHP 464 / C++ 277) |
+| Config variables defined in writer | 106 |
+| Total references | 744 (PHP 467 / C++ 277) |
 | Used in both PHP and C++ | 62 |
-| PHP-only | 43 |
+| PHP-only | 44 |
 | C++-only | 0 |
 | Unused in both trees | 0 |
 
@@ -28,7 +28,8 @@ Sorted alphabetically. Scope: **both** = used in PHP and C++; **php** = PHP only
 |---|---:|---:|:--:|---|
 | `adminemail` | 13 | 2 | both |  |
 | `allowrawdicomexport` | 5 | 0 | php |  |
-| `allowsignup` | 3 | 0 | php | Self-registration on `signup.php`. Missing = on. New accounts are created disabled for admin approval. |
+| `allowselfsignup` | 4 | 0 | php | Self-signup on `signup.php`/`v.php`. Missing = off. A signup lives only in `users_pending` until an admin approves it on `adminusers.php` (Pending Signups); unapproved signups are deleted after 7 days. Replaced `allowsignup` (2026-12-15; the old key is ignored). |
+| `allowselfsignupdomains` | 2 | 0 | php | Optional comma-separated email-domain allowlist for self-signup (exact match). Blank = any domain. |
 | `analysisdir` | 15 | 4 | both |  |
 | `analysisdirb` | 12 | 3 | both |  |
 | `archivedir` | 57 | 29 | both |  |
