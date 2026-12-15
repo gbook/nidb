@@ -452,7 +452,7 @@ done
 # also remove any files explicitly marked as deprecated
 rm -f /var/www/html/deprecated_*
 # old directories that are no longer shipped and must not stay reachable from the docroot
-for d in deprecated tools tus-php-2.4.0; do
+for d in deprecated tools tus-php-2.4.0 scripts/securimage; do
     rm -rf "/var/www/html/$d"
 done
 

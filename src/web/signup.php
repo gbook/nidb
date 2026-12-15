@@ -26,15 +26,12 @@
 	/* buffer output so the POST handlers can redirect (Post/Redirect/GET) */
 	ob_start();
 
-	/* the session holds the CAPTCHA, the CSRF token, and flash messages */
+	/* the session holds the ALTCHA challenges, the CSRF token, and flash messages */
 	session_start();
 
 	$nologin = true;
  	require "functions.php";
  	require "includes_php.php";
-
-	/* more CAPTCHA code */
-	include_once $_SERVER['DOCUMENT_ROOT'] . '/scripts/securimage/securimage.php';
 
 	/* password reset links carry a token in the URL, so don't send it to other sites in a Referer header */
 	header("Referrer-Policy: no-referrer");
@@ -78,7 +75,16 @@
 	$passwordcheck = GetVariable("password-check");
 
 	/* ----- determine which action to take ----- */
+	/* signup and password reset send passwords and reset links, and the ALTCHA widget only works in a
+	   secure context, so everything except the message page needs HTTPS (or localhost) */
+	if ((!IsSecureRequest()) && ($action != 'msg')) {
+		$action = 'https';
+	}
+
 	switch ($action) {
+		case 'https':
+			DisplayHTTPSRequired();
+			break;
 		case 'create':
 			if (!$allowselfsignup) {
 				DisplaySignupDisabled();
@@ -152,6 +158,21 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- DisplayHTTPSRequired --------------- */
+	/* -------------------------------------------- */
+	function DisplayHTTPSRequired() {
+		?>
+		<div align="center">
+		<br><br>
+		<b>This page must be opened over HTTPS</b><br><br>
+		Signing up and resetting a password are only available over a secure (https://) connection. Contact the site administrator.<br><br>
+		<a href="login.php">Go to the login page</a>
+		</div>
+		<?
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- DisplaySignupDisabled -------------- */
 	/* -------------------------------------------- */
 	function DisplaySignupDisabled() {
@@ -218,9 +239,8 @@
 		$institution = trim((string)($institution ?? ''));
 		$country = trim((string)($country ?? ''));
 
-		$securimage = new Securimage();
-		if ($securimage->check($_POST['captcha_code'] ?? '') == false) {
-			return "CAPTCHA code entered was incorrect";
+		if (!AltchaVerify('signup', $_POST['altcha'] ?? '')) {
+			return "Verification failed or expired. Check the verification box again, then submit.";
 		}
 		if ($email == "") {
 			return "Email was blank";
@@ -471,11 +491,7 @@
 							</tr>
 							<tr>
 								<td colspan="2" align="center">
-									<img id="captcha" src="scripts/securimage/securimage_show.php" alt="CAPTCHA Image" />
-									<br>
-									<span class="tiny">Enter the CAPTCHA code</span>
-									<input type="text" name="captcha_code" size="10" maxlength="6" required autocomplete="off" />
-									<a href="#" style="font-size:9pt" onclick="document.getElementById('captcha').src = 'scripts/securimage/securimage_show.php?' + Math.random(); return false"><img src="images/refresh16.png" title="Get new image"></a>
+									<? AltchaWidget('signup'); ?>
 								</td>
 							</tr>
 							<tr>
@@ -507,14 +523,10 @@
 				<tr>
 					<td align="center" style="color: darkred"><?=htmlspecialchars($msg)?></td>
 					<td align="center" style="color: #555; font-size: 10pt">
-						<img id="captcha" src="scripts/securimage/securimage_show.php" alt="CAPTCHA Image" />
-						<br>
-						<span class="tiny">Enter the CAPTCHA code</span>
-						<input type="text" name="captcha_code" size="10" maxlength="6" />
-						<a href="#" style="font-size:9pt" onclick="document.getElementById('captcha').src = 'scripts/securimage/securimage_show.php?' + Math.random(); return false"><img src="images/refresh16.png" title="Get new image"></a>
-						<br>
 						Enter email <input type="email" name="e" required>
-						&nbsp;
+						<br><br>
+						<? AltchaWidget('reset'); ?>
+						<br>
 						<input type="submit" value="Email me a reset link" class="ui primary button">
 					</td>
 				</tr>
@@ -535,9 +547,8 @@
 	function RequestPasswordReset($email) {
 		$email = trim($email ?? '');
 
-		$securimage = new Securimage();
-		if ($securimage->check($_POST['captcha_code'] ?? '') == false) {
-			return "CAPTCHA code entered was incorrect";
+		if (!AltchaVerify('reset', $_POST['altcha'] ?? '')) {
+			return "Verification failed or expired. Check the verification box again, then submit.";
 		}
 		if ($email == "") {
 			return "Email was blank";

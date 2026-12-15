@@ -77,8 +77,21 @@
 	if (!$allowselfsignup) {
 		$action = "disabled";
 	}
+	/* the password is chosen here, so like signup.php this needs HTTPS (or localhost) */
+	elseif ((!IsSecureRequest()) && ($action != 'done')) {
+		$action = "https";
+	}
 
 	switch ($action) {
+		case 'https':
+			?>
+			<div align="center">
+			<br><br>
+			<b>This page must be opened over HTTPS</b><br><br>
+			Open the link with https:// instead of http://, or contact the site administrator.
+			</div>
+			<?
+			break;
 		case 'disabled':
 			DisplayFail();
 			break;

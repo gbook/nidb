@@ -653,6 +653,101 @@
 	
 	
 	/* -------------------------------------------- */
+	/* ------- IsSecureRequest -------------------- */
+	/* -------------------------------------------- */
+	/* returns true if the browser sees this page as a secure context: HTTPS, or a localhost address.
+	   The ALTCHA widget needs one (it uses WebCrypto), and the forms that use it send passwords and
+	   reset links. X-Forwarded-Proto is accepted for HTTPS-terminating proxies; a client that fakes it
+	   only breaks its own page */
+	function IsSecureRequest() {
+		$https = $_SERVER['HTTPS'] ?? '';
+		if (($https != '') && (strtolower($https) != 'off')) {
+			return true;
+		}
+		if (strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') == 'https') {
+			return true;
+		}
+		$host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+		$host = preg_replace('/:\d+$/', '', $host);
+		return in_array($host, array('localhost', '127.0.0.1', '[::1]'), true);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- AltchaWidget ----------------------- */
+	/* -------------------------------------------- */
+	/* echoes an ALTCHA proof-of-work checkbox (scripts/altcha, self-hosted, no outside requests) for the
+	   form named $form, and stores its challenge in the session. The browser finds the number n with
+	   SHA-256(salt . n) = challenge (ALTCHA's "V1" challenge format) and submits it in the "altcha" field.
+	   Each form has one challenge at a time; check it with AltchaVerify(). The session must be started */
+	function AltchaWidget($form) {
+		$maxnumber = 250000;
+		$expires = time() + 1200; /* 20 minutes */
+
+		if (empty($_SESSION['altchakey'])) {
+			$_SESSION['altchakey'] = bin2hex(random_bytes(32));
+		}
+		$salt = bin2hex(random_bytes(12)) . "?expires=$expires";
+		$number = random_int(0, $maxnumber);
+		$challenge = hash('sha256', $salt . $number);
+		$signature = hash_hmac('sha256', $challenge, $_SESSION['altchakey']);
+
+		$_SESSION['altcha'][$form] = array('challenge' => $challenge, 'salt' => $salt, 'expires' => $expires);
+
+		$json = json_encode(array('algorithm' => 'SHA-256', 'challenge' => $challenge, 'maxnumber' => $maxnumber, 'salt' => $salt, 'signature' => $signature));
+		/* no footer or logo (they link to altcha.org); no interaction data collected */
+		$config = json_encode(array('hideFooter' => true, 'hideLogo' => true, 'humanInteractionSignature' => false));
+		?>
+		<script type="module" src="scripts/altcha/altcha.min.js"></script>
+		<altcha-widget name="altcha" challenge="<?=htmlspecialchars($json, ENT_QUOTES)?>" configuration="<?=htmlspecialchars($config, ENT_QUOTES)?>"></altcha-widget>
+		<noscript><span style="color: red">JavaScript must be turned on to complete this form</span></noscript>
+		<?
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- AltchaVerify ----------------------- */
+	/* -------------------------------------------- */
+	/* returns true if $payload (the "altcha" form field) solves the challenge AltchaWidget() issued for
+	   $form in this session. The challenge is used up by any check, right or wrong, so each one can be
+	   tried only once and can't be replayed */
+	function AltchaVerify($form, $payload) {
+		$stored = $_SESSION['altcha'][$form] ?? null;
+		unset($_SESSION['altcha'][$form]);
+
+		if ((!is_array($stored)) || (!is_string($payload)) || ($payload == "") || (strlen($payload) > 4096)) {
+			return false;
+		}
+		if (time() > (int)$stored['expires']) {
+			return false;
+		}
+
+		$decoded = base64_decode($payload, true);
+		$data = ($decoded === false) ? null : json_decode($decoded, true);
+		if (!is_array($data)) {
+			return false;
+		}
+		$algorithm = $data['algorithm'] ?? null;
+		$challenge = $data['challenge'] ?? null;
+		$number = $data['number'] ?? null;
+		$salt = $data['salt'] ?? null;
+		$signature = $data['signature'] ?? null;
+		if (($algorithm !== 'SHA-256') || (!is_string($challenge)) || (!is_string($salt)) || (!is_string($signature)) || (!is_int($number)) || ($number < 0) || ($number > 250000)) {
+			return false;
+		}
+
+		/* it must be this session's challenge for this form, unchanged, and the number must solve it */
+		if ((!hash_equals($stored['challenge'], $challenge)) || (!hash_equals($stored['salt'], $salt))) {
+			return false;
+		}
+		if (!hash_equals(hash_hmac('sha256', $stored['challenge'], (string)($_SESSION['altchakey'] ?? '')), $signature)) {
+			return false;
+		}
+		return hash_equals($stored['challenge'], hash('sha256', $stored['salt'] . $number));
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- CheckSignupDetails ----------------- */
 	/* -------------------------------------------- */
 	/* checks the details a person gives when they self-signup (signup.php) and when they verify their
