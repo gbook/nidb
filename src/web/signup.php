@@ -291,15 +291,37 @@
 	function SendSignupEmail($email, $firstname, $midname, $lastname, $institution, $country) {
 		$siteurl = $GLOBALS['cfg']['siteurl'] ?? '';
 
-		/* an existing account (enabled, disabled, or deleted) can't be signed up again. Tell the owner */
-		$sqlstring = "select count(*) 'count' from users where username = ? or user_email = ?";
+		/* an existing account (enabled, disabled, or deleted) can't be signed up again. Tell the owner what
+		   they can do, which depends on the account: password reset only works for enabled Standard accounts
+		   (see RequestPasswordReset). Only the owner of the address gets this email, so the advice reveals
+		   nothing to whoever submitted the form. More than one account can match (by username or by email);
+		   the most useful advice wins */
+		$sqlstring = "select login_type, user_enabled, user_deleted from users where username = ? or user_email = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'ss', $email, $email);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$email, $email]);
-		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		$numaccounts = 0;
+		$canreset = false;
+		$caninstitutional = false;
+		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+			$numaccounts++;
+			$active = (((int)$row['user_enabled'] == 1) && ((int)($row['user_deleted'] ?? 0) != 1));
+			if (($active) && ($row['login_type'] == 'Standard')) { $canreset = true; }
+			elseif ($active) { $caninstitutional = true; }
+		}
 		mysqli_stmt_close($stmt);
-		if ((int)$row['count'] > 0) {
-			$body = "Someone, possibly you, asked to create an NiDB account on $siteurl with this email address. An account with this address already exists, so no new account was created.<br><br>If you have forgotten your password, you can reset it here: <a href=\"$siteurl/signup.php?a=r\">$siteurl/signup.php?a=r</a><br><br>If you did not make this request, you can ignore this email.";
+		if ($numaccounts > 0) {
+			if ($canreset) {
+				$advice = "If you have forgotten your password, you can reset it here: <a href=\"$siteurl/signup.php?a=r\">$siteurl/signup.php?a=r</a>";
+			}
+			elseif ($caninstitutional) {
+				$advice = "This account logs in with your institutional username and password, which are not managed by NiDB, so they can't be reset here. Log in at <a href=\"$siteurl/login.php\">$siteurl/login.php</a>. If you can't, contact your institution's IT support.";
+			}
+			else {
+				$adminemail = trim($GLOBALS['cfg']['adminemail'] ?? '');
+				$advice = "The account is not active. If you need access, contact the site administrator" . (($adminemail != "") ? " at " . htmlspecialchars($adminemail) : "") . ".";
+			}
+			$body = "Someone, possibly you, asked to create an NiDB account on $siteurl with this email address. An account with this address already exists, so no new account was created.<br><br>$advice<br><br>If you did not make this request, you can ignore this email.";
 			return SendEmail($email, 'NiDB account request', $body, 0);
 		}
 
