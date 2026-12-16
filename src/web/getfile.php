@@ -35,6 +35,11 @@ $exportid = (int)GetVariable("exportid");
 
 /* ── serve the .sqrl file created by a package export ── */
 if ($exportid > 0) {
+	/* package files need the PACKAGES user permission (admins bypass); without it the user loses access to their packages */
+	if (!UserPermissionAllowed('PACKAGES')) {
+		http_response_code(404);
+		exit('Export not found, or you do not have permission to access it');
+	}
 	/* the user must own (or be an admin for) the package that was exported. Matches the
 	   UserOwnsPackage() check in packages.php */
 	$sqlstring = "select p.package_name from exportseries b join packages p on b.package_id = p.package_id join exports a on a.export_id = b.export_id where b.export_id = ? and a.filetype = 'package' and (p.user_id = ? or ? = 1) limit 1";

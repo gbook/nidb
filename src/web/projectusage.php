@@ -250,7 +250,7 @@
 						<tr>
 							<td>
 								<? if ($p['exists']) { ?>
-								<a href="analysis.php?action=viewanalyses&id=<?=$p['pipelineid']?>"><b><?=htmlspecialchars($p['name'])?></b></a> <span style="color: gray"><?=htmlspecialchars($p['desc'])?></span>
+								<? if (UserPermissionAllowed('PIPELINE')) { ?><a href="analysis.php?action=viewanalyses&id=<?=(int)$p['pipelineid']?>"><b><?=htmlspecialchars($p['name'])?></b></a><? } else { ?><b><?=htmlspecialchars($p['name'])?></b><? } ?> <span style="color: gray"><?=htmlspecialchars($p['desc'])?></span>
 								<? } else { ?>
 								<i style="color: gray">Deleted pipeline <?=$p['pipelineid']?></i>
 								<? } ?>

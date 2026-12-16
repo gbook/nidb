@@ -1975,6 +1975,115 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- UserPermissionLabels --------------- */
+	/* -------------------------------------------- */
+	/* the values of the users.user_permissions set, in display order, with their labels */
+	function UserPermissionLabels() {
+		return array(
+			'API_ACCESS' => 'API access',
+			'CALENDAR' => 'Calendar',
+			'PIPELINE' => 'Pipelines',
+			'PACKAGES' => 'Packages',
+			'ID_MAPPER' => 'ID mapper',
+			'DOWNLOADS_ONLY' => 'Downloads ONLY'
+		);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- HasUserPermission ------------------ */
+	/* -------------------------------------------- */
+	/* true if the current user has $perm (a users.user_permissions value) set. Checks the flag only:
+	   callers decide whether admins bypass it. $GLOBALS['userpermissions'] is loaded on every page
+	   by includes_php.php */
+	function HasUserPermission($perm) {
+		return in_array($perm, (array)($GLOBALS['userpermissions'] ?? array()), true);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- UserPermissionAllowed -------------- */
+	/* -------------------------------------------- */
+	/* true if the current user may use the feature behind user permission $perm (CALENDAR, PIPELINE,
+	   PACKAGES, ID_MAPPER): the flag, or admin/site admin (admins bypass user permissions, decision
+	   2026-12-16). Use it to hide menu items and links; pages call RequireUserPermission() */
+	function UserPermissionAllowed($perm) {
+		return (IsAdminUser() || HasUserPermission($perm));
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- RequireUserPermission -------------- */
+	/* -------------------------------------------- */
+	/* page gate for a feature behind user permission $perm. Call right after menu.php: if the user
+	   isn't allowed, shows an error, closes the page with the footer (unless $footer is false, for
+	   popup pages without one), and stops */
+	function RequireUserPermission($perm, $featurename, $footer = true) {
+		if (UserPermissionAllowed($perm))
+			return;
+		Error("This account does not have access to " . htmlspecialchars($featurename));
+		if ($footer)
+			include("footer.php");
+		exit(0);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- IsDownloadsOnlyUser ---------------- */
+	/* -------------------------------------------- */
+	/* true if the current user has the DOWNLOADS_ONLY user permission. Admins bypass user
+	   permissions, so an admin is never downloads-only (decision 2026-12-16) */
+	function IsDownloadsOnlyUser() {
+		return (HasUserPermission('DOWNLOADS_ONLY') && !IsAdminUser());
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DownloadsOnlyAllowedPages ---------- */
+	/* -------------------------------------------- */
+	/* the only pages a DOWNLOADS_ONLY user may open (checked in includes_php.php). Login, logout and
+	   signup don't need listing: those pages run without the login check ($nologin) */
+	function DownloadsOnlyAllowedPages() {
+		return array('publicdatasets.php', 'publicdownload.php', 'users.php');
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DownloadsOnlyHomePage -------------- */
+	/* -------------------------------------------- */
+	/* where a DOWNLOADS_ONLY user lands: Available Datasets, or My Account when public downloads are
+	   turned off (users.php then explains that no datasets are available) */
+	function DownloadsOnlyHomePage() {
+		return (!empty($GLOBALS['cfg']['enablepublicdownloads'])) ? "publicdatasets.php" : "users.php";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- DownloadsOnlyRedirect -------------- */
+	/* -------------------------------------------- */
+	/* sends a DOWNLOADS_ONLY user to their home page and stops. Pages write some HTML before
+	   includes_php.php, so fall back to a meta refresh if the headers were already sent */
+	function DownloadsOnlyRedirect() {
+		$target = DownloadsOnlyHomePage();
+		if (!headers_sent())
+			RedirectTo($target);
+		?><meta http-equiv="refresh" content="0; url=<?=$target?>"><a href="<?=$target?>">Continue</a><?
+		exit(0);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- CanUseAPI -------------------------- */
+	/* -------------------------------------------- */
+	/* true if the current user may use the key-based API (api2.php) and manage their own API key:
+	   API_ACCESS, or admin/site admin (admins don't need the flag, decision 2026-12-16). api2.php
+	   applies the same rule in SQL (APIUserAllowedSQL) */
+	function CanUseAPI() {
+		return (HasUserPermission('API_ACCESS') || IsAdminUser());
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- IsAnyProjectAdmin ------------------ */
 	/* -------------------------------------------- */
 	/* true if the current user is project admin on at least one project */
@@ -3733,12 +3842,14 @@
 	/* ------- CanAccessExport -------------------- */
 	/* -------------------------------------------- */
 	/* true if the export exists and the current user requested it or is a site admin. Project admins
-	   are deliberately not included. Used by requeststatus.php and exportdownload.php */
+	   are deliberately not included. Package exports (filetype 'package') also need the PACKAGES user
+	   permission (admins bypass): without it the user loses access to them (decision 2026-12-16).
+	   Used by requeststatus.php and exportdownload.php */
 	function CanAccessExport($exportid) {
 		$exportid = (int)$exportid;
 		if ($exportid < 1) return false;
 
-		$sqlstring = "select username from exports where export_id = ?";
+		$sqlstring = "select username, filetype from exports where export_id = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, "i", $exportid);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$exportid]);
@@ -3748,6 +3859,8 @@
 
 		$username = (string)($GLOBALS['username'] ?? '');
 		if ($username == '') return false;
+
+		if ((($row['filetype'] ?? '') == 'package') && !UserPermissionAllowed('PACKAGES')) return false;
 
 		return (($GLOBALS['issiteadmin'] ?? 0) || ((string)$row['username'] === $username));
 	}
@@ -4147,8 +4260,10 @@
 	     the user needs View Data on the study's project. Raw DICOM (a 'dicom' directory below the study,
 	     or a .dcm file) also needs View PHI on the subject, since its headers hold PatientName/BirthDate (N88).
 	     The archive is checked first, so this applies even if [archivedir] is inside another listed directory.
-	   - [mountdir], [analysisdir], [analysisdirb], [groupanalysisdir]: any logged-in user (decision 2026-11-25:
-	     users need to view their analysis files; analyzed data is readable by every user, doc/permissions.md).
+	   - [analysisdir], [analysisdirb], [groupanalysisdir]: any user with the PIPELINE user permission, and
+	     admins (decision 2026-12-16; analyzed data is otherwise readable by every user, doc/permissions.md).
+	     Checked before [mountdir], so an analysis directory inside the mount still needs PIPELINE.
+	   - [mountdir]: any logged-in user (decision 2026-11-25).
 	   Only directories from the config are trusted. pipelines.pipeline_directory used to be added to
 	   the list, but users set that column, so any user could make any directory viewable (N68). A
 	   pipeline's own directory is relative to [mountdir] (see IsValidPipelineDirectory() in
@@ -4194,12 +4309,15 @@
 			return '';
 		}
 
-		foreach (array('mountdir', 'analysisdir', 'analysisdirb', 'groupanalysisdir') as $key) {
+		/* the analysis directories first (they may be inside [mountdir]) */
+		foreach (array('analysisdir', 'analysisdirb', 'groupanalysisdir', 'mountdir') as $key) {
 			$realdir = realpath(trim($GLOBALS['cfg'][$key] ?? ''));
 			/* skip unset/missing dirs, and never allow the filesystem root */
 			if (($realdir === false) || ($realdir == '/')) { continue; }
 
 			if (substr($realfile, 0, strlen($realdir) + 1) === $realdir . '/') {
+				if (($key != 'mountdir') && !UserPermissionAllowed('PIPELINE'))
+					return "You do not have permission to view analysis files (the Pipelines permission is required)";
 				return '';
 			}
 		}

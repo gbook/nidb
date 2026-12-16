@@ -25,6 +25,8 @@
 
 	$page=basename($_SERVER['PHP_SELF']);
 	$action = GetVariable("action");
+	/* DOWNLOADS_ONLY accounts get a reduced menu: Available Datasets, My Account, Logout (see includes_php.php) */
+	$downloadsonly = IsDownloadsOnlyUser();
 ?>
 
 <!-- menu -->
@@ -35,6 +37,12 @@
 		<?=htmlspecialchars($GLOBALS['cfg']['sitename'] ?? '')?>
 	</div>
 	<?
+		if ($downloadsonly) {
+			if (!empty($GLOBALS['cfg']['enablepublicdownloads'])) {
+				?><a href="publicdatasets.php" class="<? if ($page=="publicdatasets.php") { echo "active"; } ?> item"><i class="database icon"></i>Available Datasets</a><?
+			}
+		}
+		else {
 		/* home */
 		?><a href="index.php" class="<? if ($page=="index.php") { echo "active"; } ?> item"><i class="home icon"></i>Home</a><?
 		/* search */
@@ -44,7 +52,7 @@
 		/* projects */
 		?><a href="projects.php" class="<? if ($page=="projects.php" || $page=="projectchecklist.php" || $page=="projectusage.php" || $page=="nonimaging.php" || $page=="mrqcchecklist.php" || $page=="studies.php" || $page=="observations.php" || $page=="minipipeline.php" || $page=="templates.php" || $page == "experiment.php" || $page == "mriqc.php" || $page == "nda.php" || $page == "checklist.php") { echo "active"; } ?> item">Projects</a><?
 		/* pipelines */
-		if ($GLOBALS['cfg']['enablepipelines']) {
+		if ($GLOBALS['cfg']['enablepipelines'] && UserPermissionAllowed('PIPELINE')) {
 			?><a href="pipelines.php" class="<? if ($page=="pipelines.php" || $page=="analysis.php") { echo "active"; } ?> item">Pipelines</a><?
 		}
 		/* data */
@@ -52,9 +60,10 @@
 			?><a href="data.php" class="<? if ($page=="data.php" || $page=="importimaging.php" || $page=="importnonimaging.php" || $page=="importwizard.php" || $page=="importlog.php" || $page=="publicdatasets.php" || $page=="datasetrequests.php") { echo "active"; } ?> item">Data</a><?
 		}
 		/* calendar */
-		if ($GLOBALS['cfg']['enablecalendar']) {
+		if ($GLOBALS['cfg']['enablecalendar'] && UserPermissionAllowed('CALENDAR')) {
 			?><a href="calendar.php" class="<? if ($page=="calendar.php" || $page=="calendar_calendars.php") { echo "active"; } ?> item">Calendar</a><?
 		}
+		} /* end of the full menu (not downloads-only) */
 	?>
 	<div class="right menu">
 		<?
@@ -76,6 +85,7 @@
 
 <!-- ****************** bottom menu ****************** -->
 <div class="ui bottom attached grey inverted menu">
+	<? if (!$downloadsonly) { /* no instance switching or sub-menus for DOWNLOADS_ONLY accounts */ ?>
 	<div class="ui dropdown item">
 		<span title="Switch instance..."><?=htmlspecialchars($_SESSION['instancename'] ?? '')?></span>
 		<i class="dropdown icon"></i>
@@ -104,9 +114,13 @@
 			<?=CSRFTokenField()?>
 		</form>
 	</div>
+	<? } ?>
 	<?
 		/* home sub-menu */
-		if ($page=="index.php") {
+		if ($downloadsonly) {
+			/* no sub-menu */
+		}
+		elseif ($page=="index.php") {
 			?>
 			<!--<div class="item">Home</div>-->
 			<?
@@ -246,7 +260,7 @@
 		
 		/* pipelines sub-menu */
 		elseif ($page=="pipelines.php" || $page=="analysis.php" || $page == "cluster.php" || $page == "pipelinecontainers.php") {
-			if ($GLOBALS['cfg']['enablepipelines']) {
+			if ($GLOBALS['cfg']['enablepipelines'] && UserPermissionAllowed('PIPELINE')) {
 				$pipelineid = (int)GetVariable("id");
 				if ($pipelineid == 0) {
 					?><a href="pipelines.php" class="item">Pipeline List</a><?
@@ -276,11 +290,15 @@
 			
 			if ($GLOBALS['cfg']['enabledatamenu']) {
 				?><a href="data.php" class="<? if (($page == "data.php") && ($action != "idmapper")) { echo "active"; } ?> blue item">Import</a><?
-				?><a href="packages.php" class="<? if ($page == "packages.php") { echo "active"; } ?> blue item">Packages</a><?
+				if (UserPermissionAllowed('PACKAGES')) {
+					?><a href="packages.php" class="<? if ($page == "packages.php") { echo "active"; } ?> blue item">Packages</a><?
+				}
 				?><a href="importimaging.php" class="<? if ($page == "importimaging.php") { echo "active"; } ?> blue item">Import Imaging</a><?
 				?><a href="importnonimaging.php" class="<? if ($page == "importnonimaging.php") { echo "active"; } ?> blue item">Import Non-imaging</a><?
 				?><a href="importwizard.php" class="<? if ($page == "importwizard.php") { echo "active"; } ?> blue item">Import Wizard</a><?
-				?><a href="data.php?action=idmapper" class="<? if (($page == "data.php") && ($action == "idmapper")) { echo "active"; } ?> blue item">ID mapper</a><?
+				if (UserPermissionAllowed('ID_MAPPER')) {
+					?><a href="data.php?action=idmapper" class="<? if (($page == "data.php") && ($action == "idmapper")) { echo "active"; } ?> blue item">ID mapper</a><?
+				}
 				?><a href="importlog.php" class="<? if ($page == "importlog.php") { echo "active"; } ?> blue item">Import Log</a><?
 				if (!empty($GLOBALS['cfg']['enablepublicdownloads'])) {
 					?><a href="publicdatasets.php" class="<? if ($page == "publicdatasets.php") { echo "active"; } ?> blue item">Available Datasets</a><?
@@ -292,7 +310,7 @@
 		
 		/* calendar sub-menu */
 		elseif ($page=="calendar.php" || $page=="calendar_calendars.php") {
-			if ($GLOBALS['cfg']['enablecalendar']) {
+			if ($GLOBALS['cfg']['enablecalendar'] && UserPermissionAllowed('CALENDAR')) {
 				?><a href="calendar.php" class="<? if ($page=="calendar.php") { echo "active"; } ?> item">Calendar</a><?
 				
 				if (IsAdminUser()) {

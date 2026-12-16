@@ -28,6 +28,7 @@
 	require "functions.php";
 	require "includes_php.php";
 	require "includes_html.php";
+	RequireUserPermission('PIPELINE', "pipelines", false); /* user permission; admins bypass. Popup page: no footer */
 
 	/* ----- setup variables ----- */
 	$action = GetVariable("action");

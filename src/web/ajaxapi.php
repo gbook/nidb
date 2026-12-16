@@ -98,6 +98,19 @@
 	$s['projectid'] = GetVariable("projectid");
 	$s['datasteps'] = GetVariable("datasteps");
 
+	/* pipeline and cluster actions need the PIPELINE user permission (admins bypass). The JSON actions
+	   answer in JSON, the others in text, matching what their callers expect */
+	if (in_array($action, array('pipelinetestsearch', 'checksgehost', 'checkbashsyntax', 'markanalysescomplete', 'deleteanalyses', 'setpipelinefavorite'), true) && !UserPermissionAllowed('PIPELINE')) {
+		if (in_array($action, array('markanalysescomplete', 'deleteanalyses', 'setpipelinefavorite'), true)) {
+			JsonHeader();
+			echo json_encode(['error' => 'This account does not have access to pipelines']);
+		}
+		else {
+			echo "This account does not have access to pipelines";
+		}
+		exit(0);
+	}
+
 	/* determine action */
 	switch($action) {
 		case 'pipelinetestsearch':

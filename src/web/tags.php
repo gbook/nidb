@@ -382,10 +382,10 @@
 			<thead><tr><th>Pipeline</th><th>Study</th><th>Status</th><th></th></tr></thead>
 			<? foreach ($rows as $row) { ?>
 			<tr>
-				<td><a href="pipelines.php?action=editpipeline&id=<?=(int)$row['pipeline_id']?>"><?=htmlspecialchars($row['pipeline_name'] ?? '')?></a></td>
+				<td><? if (UserPermissionAllowed('PIPELINE')) { ?><a href="pipelines.php?action=editpipeline&id=<?=(int)$row['pipeline_id']?>"><?=htmlspecialchars($row['pipeline_name'] ?? '')?></a><? } else { ?><?=htmlspecialchars($row['pipeline_name'] ?? '')?><? } ?></td>
 				<td><?=htmlspecialchars(($row['uid'] ?? '') . ($row['study_num'] ?? ''))?></td>
 				<td><?=htmlspecialchars($row['analysis_status'] ?? '')?></td>
-				<td><a href="viewanalysis.php?action=viewresults&analysisid=<?=(int)$row['analysis_id']?>&studyid=<?=(int)$row['study_id']?>">View results</a></td>
+				<td><? if (UserPermissionAllowed('PIPELINE')) { ?><a href="viewanalysis.php?action=viewresults&analysisid=<?=(int)$row['analysis_id']?>&studyid=<?=(int)$row['study_id']?>">View results</a><? } ?></td>
 			</tr>
 			<? } ?>
 		</table>
@@ -406,7 +406,7 @@
 			<thead><tr><th>Pipeline</th><th>Description</th></tr></thead>
 			<? foreach ($rows as $row) { ?>
 			<tr>
-				<td><a href="pipelines.php?action=editpipeline&id=<?=(int)$row['pipeline_id']?>"><?=htmlspecialchars($row['pipeline_name'] ?? '')?></a></td>
+				<td><? if (UserPermissionAllowed('PIPELINE')) { ?><a href="pipelines.php?action=editpipeline&id=<?=(int)$row['pipeline_id']?>"><?=htmlspecialchars($row['pipeline_name'] ?? '')?></a><? } else { ?><?=htmlspecialchars($row['pipeline_name'] ?? '')?><? } ?></td>
 				<td><?=htmlspecialchars($row['pipeline_desc'] ?? '')?></td>
 			</tr>
 			<? } ?>

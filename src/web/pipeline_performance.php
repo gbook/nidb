@@ -42,6 +42,7 @@
 	require "includes_php.php";
 	require "includes_html.php";
 	require "menu.php";
+	RequireUserPermission('PIPELINE', "pipelines"); /* user permission; admins bypass */
 
 	//PrintVariable($_POST, "POST");
 	//PrintVariable($_GET, "GET");

@@ -58,7 +58,8 @@
 		$email = GetVariable("email");
 		$enabled = GetVariable("enabled");
 		$isadmin = GetVariable("isadmin");
-		$apiaccess = GetVariable("apiaccess");
+		$userperms = GetVariable("userperms");
+		if (!is_array($userperms)) $userperms = array();
 		$instanceid = GetVariable("instanceid");
 		if (!is_array($instanceid)) $instanceid = array();
 		$projectadmin = GetVariable("projectadmin");
@@ -104,13 +105,13 @@
 				break;
 			case 'update':
 				ob_start();
-				UpdateUser($id, $username, $password, $fullname, $email, $enabled, $isadmin, $apiaccess, $instanceid, $projectadmin, $modifydata, $viewdata, $modifyphi, $viewphi);
+				UpdateUser($id, $username, $password, $fullname, $email, $enabled, $isadmin, $userperms, $instanceid, $projectadmin, $modifydata, $viewdata, $modifyphi, $viewphi);
 				$_SESSION['flash'] = ob_get_clean();
 				RedirectTo("adminusers.php");
 				break;
 			case 'add':
 				ob_start();
-				AddUser($username, $password, $fullname, $email, $enabled, $isadmin, $instanceid);
+				AddUser($username, $password, $fullname, $email, $enabled, $isadmin, $userperms, $instanceid);
 				$_SESSION['flash'] = ob_get_clean();
 				RedirectTo("adminusers.php");
 				break;
@@ -147,12 +148,82 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- NormalizeUserPermissions ----------- */
+	/* -------------------------------------------- */
+	/* the user permissions to save, from the posted checkbox values. Applies the same rules as the
+	   form's script, so they hold even if the script is bypassed: unknown values are dropped; a
+	   disabled account has no user permissions and is not an admin; Downloads ONLY excludes every
+	   other user permission and admin. $isadmin is cleared in place when a rule removes it */
+	function NormalizeUserPermissions($enabled, &$isadmin, $perms) {
+		$valid = array_keys(UserPermissionLabels());
+		$perms = array_values(array_intersect($valid, (array)$perms));
+		if (!$enabled) {
+			$isadmin = 0;
+			return array();
+		}
+		if (in_array('DOWNLOADS_ONLY', $perms, true)) {
+			$isadmin = 0;
+			return array('DOWNLOADS_ONLY');
+		}
+		return $perms;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- GetUserPermissionsFromRow ---------- */
+	/* -------------------------------------------- */
+	/* users.user_permissions (a comma-separated set, or NULL) as an array */
+	function GetUserPermissionsFromRow($row) {
+		$value = trim((string)($row['user_permissions'] ?? ''));
+		return ($value == '') ? array() : explode(',', $value);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SyncApiKey ------------------------- */
+	/* -------------------------------------------- */
+	/* API_ACCESS in user_permissions is the permission; api_users only holds the key. Creates a key
+	   (shown once) when API_ACCESS is granted and there is none, and deletes the key when API_ACCESS is
+	   removed. Admins and site admins have API access without the flag (decision 2026-12-16), so an
+	   admin's existing key is kept; an admin without the flag can create one in My Account */
+	function SyncApiKey($username, $hasflag, $isadmin) {
+		$sqlstring = "select apiuser_id from api_users where username = ? limit 1";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 's', $username);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
+		mysqli_stmt_close($stmt);
+		$hasapiuser = (mysqli_num_rows($result) > 0);
+
+		if ($hasflag && !$hasapiuser) {
+			$apikey = bin2hex(random_bytes(32));
+			$algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : (defined('PASSWORD_ARGON2I') ? PASSWORD_ARGON2I : PASSWORD_BCRYPT);
+			$hash = password_hash($apikey, $algo);
+			$sqlstring = "insert into api_users (username, credential) values (?, ?)";
+			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'ss', $username, $hash);
+			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username, '[hash]']);
+			mysqli_stmt_close($stmt);
+			Notice("API access enabled for " . htmlspecialchars($username) . ". API key (save this — it will not be shown again): <tt>$apikey</tt>");
+		}
+		elseif (!$hasflag && !$isadmin && $hasapiuser) {
+			$sqlstring = "delete from api_users where username = ?";
+			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+			mysqli_stmt_bind_param($stmt, 's', $username);
+			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
+			mysqli_stmt_close($stmt);
+		}
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- UpdateUser ------------------------- */
 	/* -------------------------------------------- */
-	function UpdateUser($id, $username, $password, $fullname, $email, $enabled, $isadmin, $apiaccess, $instanceid, $projectadmin, $modifydata, $viewdata, $modifyphi, $viewphi) {
+	function UpdateUser($id, $username, $password, $fullname, $email, $enabled, $isadmin, $userperms, $instanceid, $projectadmin, $modifydata, $viewdata, $modifyphi, $viewphi) {
 		$id = (int)$id;
 		$isadmin = GetMySQLTinyInt($isadmin);
 		$enabled = GetMySQLTinyInt($enabled);
+		$userperms = NormalizeUserPermissions($enabled, $isadmin, $userperms);
+		$userpermsvalue = (count($userperms) > 0) ? implode(',', $userperms) : null;
 
 		/* a renamed account must have a valid username (N51). An unchanged existing name is not re-checked */
 		$sqlstring = "select username from users where user_id = ?";
@@ -180,14 +251,14 @@
 
 		/* update the user (only touch the password when a new one was entered) */
 		if ($password != "") {
-			$sqlstring = "update users set username = ?, password = sha1(?), user_fullname = ?, user_email = ?, user_enabled = ?, user_isadmin = ?, login_type = ? where user_id = ?";
-			$params = [$username, $password, $fullname, $email, $enabled, $isadmin, $logintype, $id];
-			$types = 'ssssiisi';
+			$sqlstring = "update users set username = ?, password = sha1(?), user_fullname = ?, user_email = ?, user_enabled = ?, user_isadmin = ?, user_permissions = ?, login_type = ? where user_id = ?";
+			$params = [$username, $password, $fullname, $email, $enabled, $isadmin, $userpermsvalue, $logintype, $id];
+			$types = 'ssssiissi';
 		}
 		else {
-			$sqlstring = "update users set username = ?, user_fullname = ?, user_email = ?, user_enabled = ?, user_isadmin = ?, login_type = ? where user_id = ?";
-			$params = [$username, $fullname, $email, $enabled, $isadmin, $logintype, $id];
-			$types = 'sssiisi';
+			$sqlstring = "update users set username = ?, user_fullname = ?, user_email = ?, user_enabled = ?, user_isadmin = ?, user_permissions = ?, login_type = ? where user_id = ?";
+			$params = [$username, $fullname, $email, $enabled, $isadmin, $userpermsvalue, $logintype, $id];
+			$types = 'sssiissi';
 		}
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, $types, ...$params);
@@ -275,31 +346,8 @@
 			mysqli_stmt_close($stmt);
 		}
 
-		/* manage api_users access */
-		$sqlstring = "select apiuser_id from api_users where username = ? limit 1";
-		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 's', $username);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
-		mysqli_stmt_close($stmt);
-		$hasApiUser = (mysqli_num_rows($result) > 0);
-
-		if ($apiaccess == '1' && !$hasApiUser) {
-			$apiKey = bin2hex(random_bytes(32));
-			$algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : (defined('PASSWORD_ARGON2I') ? PASSWORD_ARGON2I : PASSWORD_BCRYPT);
-			$hash = password_hash($apiKey, $algo);
-			$sqlstring = "insert into api_users (username, credential) values (?, ?)";
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 'ss', $username, $hash);
-			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username, $hash]);
-			mysqli_stmt_close($stmt);
-			Notice("API access enabled for " . htmlspecialchars($username) . ". API key (save this — it will not be shown again): <tt>$apiKey</tt>");
-		} elseif ($apiaccess != '1' && $hasApiUser) {
-			$sqlstring = "delete from api_users where username = ?";
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 's', $username);
-			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
-			mysqli_stmt_close($stmt);
-		}
+		/* API key follows the API_ACCESS permission */
+		SyncApiKey($username, in_array('API_ACCESS', $userperms, true), ($isadmin || IsSiteAdminAccount($id)));
 
 		/* commit transaction */
 		$result = MySQLiQuery("commit", __FILE__, __LINE__);
@@ -350,8 +398,11 @@
 	/* -------------------------------------------- */
 	/* ------- AddUser ---------------------------- */
 	/* -------------------------------------------- */
-	function AddUser($username, $password, $fullname, $email, $enabled, $isadmin, $instanceid) {
+	function AddUser($username, $password, $fullname, $email, $enabled, $isadmin, $userperms, $instanceid) {
 		$isadmin = GetMySQLTinyInt($isadmin);
+		$enabled = GetMySQLTinyInt($enabled);
+		$userperms = NormalizeUserPermissions($enabled, $isadmin, $userperms);
+		$userpermsvalue = (count($userperms) > 0) ? implode(',', $userperms) : null;
 		$logintype = "Standard";
 		$sessioninstanceid = (int)$_SESSION['instanceid'];
 
@@ -360,12 +411,12 @@
 			return;
 		}
 
-		/* insert the new user (a new user is always created enabled; the empty '' columns are literals) */
-		$sqlstring = "insert into users (username, password, login_type, user_instanceid, user_fullname, user_firstname, user_midname, user_lastname, user_institution, user_country, user_email, user_email2, user_address1, user_address2, user_city, user_state, user_zip, user_phone1, user_phone2, user_website, user_dept, user_lastlogin, user_logincount, user_enabled, user_isadmin, sendmail_dailysummary) values (?, sha1(?), ?, ?, ?, '', '', '', '', '', ?, '', '', '', '', '', '', '', '', '', '', now(), 0, 1, ?, 0)";
+		/* insert the new user (the empty '' columns are literals) */
+		$sqlstring = "insert into users (username, password, login_type, user_instanceid, user_fullname, user_firstname, user_midname, user_lastname, user_institution, user_country, user_email, user_email2, user_address1, user_address2, user_city, user_state, user_zip, user_phone1, user_phone2, user_website, user_dept, user_lastlogin, user_logincount, user_enabled, user_isadmin, user_permissions) values (?, sha1(?), ?, ?, ?, '', '', '', '', '', ?, '', '', '', '', '', '', '', '', '', '', now(), 0, ?, ?, ?)";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		$params = [$username, $password, $logintype, $sessioninstanceid, $fullname, $email, $isadmin];
-		mysqli_stmt_bind_param($stmt, 'sssissi', $username, $password, $logintype, $sessioninstanceid, $fullname, $email, $isadmin);
-		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		$params = [$username, $password, $logintype, $sessioninstanceid, $fullname, $email, $enabled, $isadmin, $userpermsvalue];
+		mysqli_stmt_bind_param($stmt, 'sssissiis', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username, '[password]', $logintype, $sessioninstanceid, $fullname, $email, $enabled, $isadmin, $userpermsvalue]);
 		mysqli_stmt_close($stmt);
 		$id = mysqli_insert_id($GLOBALS['linki']);
 
@@ -375,6 +426,9 @@
 		mysqli_stmt_bind_param($stmt, 'ii', $id, $sessioninstanceid);
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id, $sessioninstanceid]);
 		mysqli_stmt_close($stmt);
+
+		/* API key follows the API_ACCESS permission */
+		SyncApiKey($username, in_array('API_ACCESS', $userperms, true), $isadmin);
 
 		/* don't assign any project permissions to a new user by default, it must be done manually */
 
@@ -586,7 +640,7 @@
 
 		/* the password column already holds the sha1 the person chose in v.php (N109), so it is copied as is.
 		   The account is enabled, not an admin, with no project permissions (those are given by hand) */
-		$sqlstring = "insert into users (username, password, login_type, user_instanceid, user_fullname, user_firstname, user_midname, user_lastname, user_institution, user_country, user_email, user_email2, user_address1, user_address2, user_city, user_state, user_zip, user_phone1, user_phone2, user_website, user_dept, user_lastlogin, user_logincount, user_enabled, user_isadmin, sendmail_dailysummary) values (?, ?, 'Standard', ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', '', '', '', '', '', '', null, 0, 1, 0, 0)";
+		$sqlstring = "insert into users (username, password, login_type, user_instanceid, user_fullname, user_firstname, user_midname, user_lastname, user_institution, user_country, user_email, user_email2, user_address1, user_address2, user_city, user_state, user_zip, user_phone1, user_phone2, user_website, user_dept, user_lastlogin, user_logincount, user_enabled, user_isadmin) values (?, ?, 'Standard', ?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', '', '', '', '', '', '', null, 0, 1, 0)";
 		$params = [$username, $row['password'], $instanceid, $fullname, $row['user_firstname'], $row['user_midname'], $row['user_lastname'], $row['user_institution'], $row['user_country'], $email];
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'ssisssssss', ...$params);
@@ -760,7 +814,8 @@
 		/* defaults so the "add" form doesn't reference undefined vars */
 		$username = $email = $fullname = $login_type = "";
 		$enabled = $isadmin = 0;
-		$enabledcheck = $isadmincheck = $apiaccesscheck = "";
+		$enabledcheck = $isadmincheck = "";
+		$userperms = array();
 
 		/* populate the fields if this is an edit */
 		if ($type == "edit") {
@@ -781,20 +836,15 @@
 			$isadmin = $row['user_isadmin'];
 			if ($enabled == 1) $enabledcheck = "checked";
 			if ($isadmin == 1) $isadmincheck = "checked";
+			$userperms = GetUserPermissionsFromRow($row);
 
-			$sqlstring = "select apiuser_id from api_users where username = ? limit 1";
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 's', $username);
-			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
-			mysqli_stmt_close($stmt);
-			if (mysqli_num_rows($result) > 0) $apiaccesscheck = "checked";
-		
 			$formaction = "update";
 			$formtitle = "Updating " . htmlspecialchars($username);
 			$submitbuttonlabel = "Update";
 		}
 		else {
 			$formaction = "add";
+			$enabledcheck = "checked"; /* new users are enabled unless unchecked */
 			$formtitle = "Adding new user to the <b>" . $_SESSION['instancename'] . "</b> instance";
 			$submitbuttonlabel = "Add";
 		}
@@ -874,24 +924,59 @@
 					<input type="text" name="email" value="<?=htmlspecialchars($email)?>" required placeholder="Email">
 				</div>
 			</div>
+			<h3 class="ui header">User Permissions</h3>
 			<div class="field">
 				<div class="ui checkbox">
-					<input type="checkbox" name="enabled" value="1" <?=$enabledcheck?>>
-					<label>Enabled</label>
+					<input type="checkbox" name="enabled" id="enabled" value="1" <?=$enabledcheck?>>
+					<label for="enabled">Enabled</label>
 				</div>
 			</div>
+			<div class="ui divider"></div>
+			<div class="ui three column grid" style="margin-bottom: 0">
+				<? foreach (UserPermissionLabels() as $perm => $label) { ?>
+				<div class="column">
+					<div class="ui checkbox userpermbox">
+						<input type="checkbox" name="userperms[]" class="userperm" id="userperm_<?=$perm?>" value="<?=$perm?>" <?=in_array($perm, $userperms, true) ? "checked" : ""?>>
+						<label for="userperm_<?=$perm?>"><?=htmlspecialchars($label)?></label>
+					</div>
+				</div>
+				<? } ?>
+			</div>
+			<div class="ui divider"></div>
 			<div class="field">
-				<div class="ui checkbox">
-					<input type="checkbox" name="isadmin" value="1" <?=$isadmincheck?>>
-					<label>NiDB admin</label>
+				<div class="ui checkbox userpermbox">
+					<input type="checkbox" name="isadmin" id="isadmin" value="1" <?=$isadmincheck?>>
+					<label for="isadmin">NiDB admin</label>
 				</div>
 			</div>
-			<div class="field">
-				<div class="ui checkbox">
-					<input type="checkbox" name="apiaccess" value="1" <?=$apiaccesscheck?>>
-					<label>API access</label>
-				</div>
-			</div>
+
+			<script type="text/javascript">
+			/* user permission rules (also applied on the server in NormalizeUserPermissions()):
+			   - not Enabled: every other user permission and NiDB admin are unchecked and locked
+			   - Downloads ONLY: unchecks every other user permission and NiDB admin
+			   - checking any other user permission or NiDB admin unchecks Downloads ONLY */
+			$(document).ready(function() {
+				var $others = $(".userperm, #isadmin").not("#userperm_DOWNLOADS_ONLY");
+
+				function ApplyEnabled() {
+					var enabled = $("#enabled").prop("checked");
+					$(".userperm, #isadmin").each(function() {
+						if (!enabled) $(this).prop("checked", false);
+						$(this).prop("disabled", !enabled);
+						$(this).closest(".userpermbox").toggleClass("disabled", !enabled);
+					});
+				}
+
+				$("#enabled").on("change", ApplyEnabled);
+				$("#userperm_DOWNLOADS_ONLY").on("change", function() {
+					if (this.checked) $others.prop("checked", false);
+				});
+				$others.on("change", function() {
+					if (this.checked) $("#userperm_DOWNLOADS_ONLY").prop("checked", false);
+				});
+				ApplyEnabled();
+			});
+			</script>
 
 			<? if ($type == 'edit') { ?>
 				<script type="text/javascript">

@@ -86,7 +86,7 @@ window.onload = AreCookiesEnabled;
 	$linki = mysqli_connect($GLOBALS['cfg']['mysqlhost'], $GLOBALS['cfg']['mysqluser'], $GLOBALS['cfg']['mysqlpassword'], $GLOBALS['cfg']['mysqldatabase']) or die ("Could not connect. Error [" . mysqli_error() . "]  File [" . __FILE__ . "] Line [ " . __LINE__ . "]");
 
 	/* connect to CAS if enabled */
-	if ($GLOBALS['cfg']['enablecas']){
+	if (!empty($GLOBALS['cfg']['enablecas'])){
 		phpCAS::client(CAS_VERSION_2_0, $GLOBALS['cfg']['casserver'], intval($GLOBALS['cfg']['casport']), $GLOBALS['cfg']['cascontext']);
 	}
 	
@@ -122,7 +122,7 @@ window.onload = AreCookiesEnabled;
 		$loginmessage = $_SESSION['loginmessage'] ?? '';
 		unset($_SESSION['loginmessage']);
 
-		if ($GLOBALS['cfg']['enablecas']){
+		if (!empty($GLOBALS['cfg']['enablecas'])){
 			$username = AuthenticateCASUser();
 			if ($username == "") {
 				DisplayLogin("Invalid CAS login");
@@ -261,7 +261,7 @@ window.onload = AreCookiesEnabled;
 		session_destroy();
 		setcookie('MOD_AUTH_CAS', '', time()-1000, '/');
 		
-		if ($GLOBALS['cfg']['enablecas']) {
+		if (!empty($GLOBALS['cfg']['enablecas'])) {
 			phpCAS::logoutWithRedirectService($GLOBALS['cfg']['siteurl']);
 			echo "You have been logged out of NiDB through CAS. <a href='login.php'>Login</a> again.";
 		}
@@ -397,7 +397,7 @@ window.onload = AreCookiesEnabled;
 					<? } ?>
 						<img class="ui medium centered image" src="images/NIDB_logo.png">
 						<br><br>
-						<? if ($GLOBALS['cfg']['enablecas']) { ?>
+						<? if (!empty($GLOBALS['cfg']['enablecas'])) { ?>
 							<input class="ui primary button" type="submit" value="Login with CAS">
 						<?
 							}
@@ -427,7 +427,7 @@ window.onload = AreCookiesEnabled;
 							
 							<tr>
 								<td>
-									<? if ($GLOBALS['cfg']['ispublic']) { ?>
+									<? if (!empty($GLOBALS['cfg']['ispublic'])) { ?>
 									<? if (($GLOBALS['cfg']['allowselfsignup'] ?? '0') == '1') { ?>New user? <a href="signup.php">Sign up</a>.<br><? } ?>
 									Forgot password? <a href="signup.php?a=r">Reset it</a>.
 									<? } ?>
@@ -442,7 +442,7 @@ window.onload = AreCookiesEnabled;
 						?>
 				</div>
 				
-				<? if ($GLOBALS['cfg']['ispublic']) { ?>
+				<? if (!empty($GLOBALS['cfg']['ispublic'])) { ?>
 				<div class="ui segment">
 					<table>
 						<tr>

@@ -43,6 +43,7 @@
 	require "includes_php.php";
 	require "includes_html.php";
 	require "menu.php";
+	RequireUserPermission('PIPELINE', "pipelines"); /* user permission; admins bypass */
 
 	//PrintVariable($_POST, "POST");
 	//exit();
@@ -1437,7 +1438,9 @@
 						<div class="ui item" onclick="document.studieslist.action='analysis.php';document.studieslist.action.value='markunsuccessful'; MarkAnalysis()" title="Mark the analysis as unsuccessful">Mark unsuccessful</div>
 						<? } ?>
 						
+						<? if (UserPermissionAllowed('PACKAGES')) { ?>
 						<div class="ui item" onclick="AddAnalysesToPackage()"><em data-emoji=":chipmunk:"></em>&nbsp; Add to Package</div>
+						<? } ?>
 					</div>
 				</div>
 			</div>

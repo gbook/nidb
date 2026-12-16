@@ -2274,8 +2274,10 @@
 					<a href="studies.php?action=editform&studyid=<?=$studyid?>" class="ui primary basic fluid button"><i class="edit icon"></i> Edit study</a>
 					<br>
 					<? } ?>
+					<? if (UserPermissionAllowed('PACKAGES')) { ?>
 					<a href="packages.php?action=addobject&objecttype=study&objectids[]=<?=$studyid?>" class="ui primary basic brown fluid button"><em data-emoji=":chipmunk:"></em> Add to Package</a>
 					<br>
+					<? } ?>
 					<div class="ui primary basic fluid button" onclick="$('#addToGroupModal').modal('show')"><i class="user friends icon"></i> Add to group</div>
 
 					<div class="ui small modal" id="addToGroupModal">
@@ -3099,7 +3101,9 @@
 							<div class="ui item" onclick="document.serieslist.action='studies.php';document.serieslist.action.value='resetmriqc';document.serieslist.submit();" title="Reset the mriqc metrics for this series. New QC metrics will be re-generated"><i class="redo alternate icon"></i> Reset advanced mriqc</div>
 							<? } ?>
 							
+							<? if (UserPermissionAllowed('PACKAGES')) { ?>
 							<div class="ui item" onclick="document.serieslist.action='packages.php';document.serieslist.action.value='addobject';document.serieslist.submit();"><em data-emoji=":chipmunk:"></em>&nbsp; Add to Package</div>
+							<? } ?>
 
 							<div class="ui item" onclick="ShowSendToPACSModal();" title="Send the selected DICOM series to a remote DICOM AE (PACS)"><i class="paper plane outline icon"></i> Send to PACS</div>
 

@@ -1544,7 +1544,9 @@
 			<input type="hidden" name="objecttype" value="enrollment">
 			
 			<!-- leaving the button code in case we add more functionality to this form that uses the same list of selected enrollmentRowIDs -->
+			<? if (UserPermissionAllowed('PACKAGES')) { ?>
 			<button type="button" class="ui basic brown button" title="Add the selected subjects to a squirrel package" onclick="AddSelectedToPackage()"><img src="images/squirrel-icon-64.png" height="15"></img> Add to squirrel package</button>
+			<? } ?>
 
 		</form>
 		

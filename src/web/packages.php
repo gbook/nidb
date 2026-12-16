@@ -45,7 +45,7 @@
 		ob_clean();
 		header("Content-Type: application/json");
 		$packageid = (int)($_GET['packageid'] ?? 0);
-		if (!UserOwnsPackage($packageid)) {
+		if (!UserPermissionAllowed('PACKAGES') || !UserOwnsPackage($packageid)) {
 			http_response_code(403);
 			echo json_encode(array("error" => "Package does not exist, or you do not have permission to access it"));
 			exit(0);
@@ -70,6 +70,7 @@
 	require "includes_php.php";
 	require "includes_html.php";
 	require "menu.php";
+	RequireUserPermission('PACKAGES', "packages"); /* user permission; admins bypass. Also removes access to the user's existing packages */
 
 	//PrintVariable($_POST);
 	//PrintVariable($_GET);
@@ -1618,7 +1619,7 @@
 								?>
 									<tr>
 										<td class="allanalysis"><input type="checkbox" name="analysisids[]" value="<?=$analysisid?>" class="analysischeck" <?=$checkboxstr?> onClick="CheckSelectedAnalysisCount(this);"></td>
-										<td><a href="analysis.php?action=viewfiles&analysisid=<?=(int)$analysisid?>"><?=$analysisid?></a></td>
+										<td><? if (UserPermissionAllowed('PIPELINE')) { ?><a href="analysis.php?action=viewfiles&analysisid=<?=(int)$analysisid?>"><?=$analysisid?></a><? } else { ?><?=(int)$analysisid?><? } ?></td>
 										<td><?=htmlspecialchars($analysisdate ?? '')?></td>
 										<td><?=htmlspecialchars($analysisstatus ?? '')?></td>
 									</tr>
@@ -1733,7 +1734,7 @@
 								?>
 									<tr>
 										<td class="allpipelines"><input type="checkbox" name="pipelineids[]" value="<?=$pipelineid?>" class="pipelinecheck" <?=$checkboxstr?> onClick="CheckSelectedPipelineCount(this);"></td>
-										<td><a href="pipelines.php?action=editpipeline&id=<?=(int)$pipelineid?>"><?=htmlspecialchars($pipelinename ?? '')?></a></td>
+										<td><? if (UserPermissionAllowed('PIPELINE')) { ?><a href="pipelines.php?action=editpipeline&id=<?=(int)$pipelineid?>"><?=htmlspecialchars($pipelinename ?? '')?></a><? } else { ?><?=htmlspecialchars($pipelinename ?? '')?><? } ?></td>
 									</tr>
 								<?
 							}

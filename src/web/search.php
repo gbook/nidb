@@ -4489,9 +4489,10 @@
 					</div>
 					<div class="ui horizontal left aligned divider">Batch Upload Data</div>
 						<div class="ui primary button" onclick="document.subjectlist.action='batchupload.php';document.subjectlist.action.value='displaystudylist';document.subjectlist.submit();">Upload</div>
+					<? if (UserPermissionAllowed('PACKAGES')) { ?>
 					<div class="ui horizontal left aligned divider">Add to Package</div>
-						<!--<div class="ui primary button" onclick="document.subjectlist.action='batchupload.php';document.subjectlist.action.value='displaystudylist';document.subjectlist.submit();">Upload</div>-->
 						<div class="ui primary basic brown button" onclick="document.subjectlist.action='packages.php';document.subjectlist.action.value='addobject';document.subjectlist.submit();"><em data-emoji=":chipmunk:"></em> Add to Package</div>
+					<? } ?>
 				</div>
 			
 				<br><br>

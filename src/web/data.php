@@ -56,10 +56,13 @@
 	
 	/* determine action */
 	switch($action) {
+		/* the ID mapper needs the ID_MAPPER user permission (admins bypass) */
 		case 'idmapper':
+			RequireUserPermission('ID_MAPPER', "the ID mapper");
 			DisplayIDMapperForm();
 			break;
 		case 'mapids':
+			RequireUserPermission('ID_MAPPER', "the ID mapper");
 			MapIDs($idlist, $projectid, $displayonlymatches, $searchthisinstance, $ignoredeleted);
 			break;
 		default:
@@ -82,8 +85,10 @@
 					<a href="requeststatus.php" class="ui large green button"><i class="cloud download alternate icon"></i> Data Exports & Downloads</a>
 					<a href="search.php" class="ui large green button"><i class="search icon"></i> Search for Data</a>
 				</div>
+				<? if (UserPermissionAllowed('ID_MAPPER')) { ?>
 				<br>
 				<a href="data.php?action=idmapper" class="ui large green button" title="Subjects and studies can having multiple IDs. This tool will match a list of IDs to existing objects.">ID mapper</a>
+				<? } ?>
 			</div>
 
 			<style>
@@ -153,12 +158,14 @@
 			</h2>
 			<br>
 			<div class="ui centered cards importtiles exports">
+				<? if (UserPermissionAllowed('PACKAGES')) { ?>
 				<a class="ui card tile" href="packages.php">
 					<div class="content">
 						<div class="header"><img src="images/squirrel-icon-64.png" style="height: 1.2em; vertical-align: middle"> Squirrel Packages</div>
 						<div class="description">Share data packages containing any data elements stored in NiDB. Exported in <b>squirrel</b> format.</div>
 					</div>
 				</a>
+				<? } ?>
 
 				<? if (!empty($GLOBALS['cfg']['enablepublicdownloads'])) { ?>
 				<a class="ui card tile" href="publicdatasets.php">

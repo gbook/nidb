@@ -447,7 +447,7 @@
 								<td valign="top"><?=(int)$version?></td>
 								<td valign="top"><?=$createdate?></td>
 								<td valign="top"><?=$modifydate?></td>
-								<td valign="top" class="ui center aligned"><a href="packages.php?action=addobject&objecttype=experiment&objectids[]=<?=$expid?>"><img src="images/squirrel-icon-64.png" height="24"></img></a></td>
+								<td valign="top" class="ui center aligned"><? if (UserPermissionAllowed('PACKAGES')) { ?><a href="packages.php?action=addobject&objecttype=experiment&objectids[]=<?=$expid?>"><img src="images/squirrel-icon-64.png" height="24"></img></a><? } ?></td>
 							</tr>
 							<?
 						}

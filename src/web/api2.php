@@ -125,8 +125,8 @@
 		if (APIRecentFailedLogins($ip) >= API_MAX_FAILED_LOGINS)
 			APIRespond(false, "Too many failed attempts. Please try again later.", null, 429);
 
-		/* fetch the API user by username */
-		$q = mysqli_prepare($GLOBALS['linki'], "select apiuser_id, credential, is_active from api_users where username = ? limit 1");
+		/* fetch the API user by username. The NiDB account must still be allowed to use the API (APIUserAllowedSQL) */
+		$q = mysqli_prepare($GLOBALS['linki'], "select u.apiuser_id, u.credential, u.is_active from api_users u join users us on us.username = u.username where u.username = ? and " . APIUserAllowedSQL('us') . " limit 1");
 		mysqli_stmt_bind_param($q, 's', $username);
 		$result = MySQLiBoundQuery($q, __FILE__, __LINE__);
 		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
@@ -482,7 +482,7 @@
 		$sessionhash = hash('sha256', $sessionid);
 		$idle = (int)API_SESSION_IDLE_MINUTES;
 
-		$q = mysqli_prepare($GLOBALS['linki'], "select s.session_id, s.apiuser_id from api_sessions s join api_users u on u.apiuser_id = s.apiuser_id where s.session_hash = ? and u.is_active = 1 and s.last_access > date_sub(now(), interval $idle minute) limit 1");
+		$q = mysqli_prepare($GLOBALS['linki'], "select s.session_id, s.apiuser_id from api_sessions s join api_users u on u.apiuser_id = s.apiuser_id join users us on us.username = u.username where s.session_hash = ? and u.is_active = 1 and " . APIUserAllowedSQL('us') . " and s.last_access > date_sub(now(), interval $idle minute) limit 1");
 		mysqli_stmt_bind_param($q, 's', $sessionhash);
 		$result = MySQLiBoundQuery($q, __FILE__, __LINE__);
 		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
@@ -501,6 +501,18 @@
 		mysqli_stmt_close($q);
 
 		return array("sessionID" => $sessionid, "apiuser_id" => (int)$row['apiuser_id']);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- APIUserAllowedSQL ------------------ */
+	/* -------------------------------------------- */
+	/* SQL condition on the users table (alias $alias) for an account that may use the API: enabled,
+	   not deleted, and API_ACCESS in user_permissions, or an admin/site admin (admins don't need the
+	   flag, decision 2026-12-16). Checked at login and on every request, so removing access or
+	   disabling the account ends existing sessions. $alias is a fixed literal from this file */
+	function APIUserAllowedSQL($alias) {
+		return "($alias.user_enabled = 1 and ($alias.user_deleted is null or $alias.user_deleted = 0) and (find_in_set('API_ACCESS', $alias.user_permissions) > 0 or $alias.user_isadmin = 1 or $alias.user_issiteadmin = 1))";
 	}
 
 

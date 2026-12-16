@@ -61,7 +61,6 @@
 	$c['dept'] = GetVariable("dept");
 	$c['website'] = GetVariable("website");
 
-	$sendmail_dailysummary = GetVariable("sendmail_dailysummary");
 	$enablebeta = GetVariable("enablebeta");
 	$instanceid = (int)GetVariable("instanceid");
 	$notifications = GetVariable("notification");
@@ -74,7 +73,7 @@
 		   then redirect to a GET so a refresh/Back doesn't re-submit the form */
 		case 'saveoptions':
 			ob_start();
-			SaveOptions($username, $password, $c, $sendmail_dailysummary, $enablebeta, $notifications, $projectids);
+			SaveOptions($username, $password, $c, $enablebeta, $notifications, $projectids);
 			$_SESSION['flash'] = ob_get_clean();
 			RedirectTo("users.php");
 			break;
@@ -116,7 +115,7 @@
 	/* ----------------------------------------------- */
 	/* --------- SaveOptions ------------------------- */
 	/* ----------------------------------------------- */
-	function SaveOptions($username, $password, $c, $sendmail_dailysummary, $enablebeta, $notifications, $projectids) {
+	function SaveOptions($username, $password, $c, $enablebeta, $notifications, $projectids) {
 		if (IsGuest($username)) { return; }
 		if (trim($username) == "") { return; }
 
@@ -124,7 +123,6 @@
 			$c[$key] = trim($val ?? '');
 		}
 
-		$sendmail_dailysummary = ($sendmail_dailysummary == "1") ? 1 : 0;
 		$enablebeta = ($enablebeta == "1") ? 1 : 0;
 
 		$row = GetUserRow($username);
@@ -139,10 +137,10 @@
 		}
 
 		/* update the account information */
-		$sqlstring = "update users set user_firstname = ?, user_midname = ?, user_lastname = ?, user_email = ?, user_email2 = ?, user_phone1 = ?, user_phone2 = ?, user_address1 = ?, user_address2 = ?, user_city = ?, user_state = ?, user_zip = ?, user_country = ?, user_institution = ?, user_dept = ?, user_website = ?, sendmail_dailysummary = ?, user_enablebeta = ? where user_id = ?";
-		$params = [$c['firstname'], $c['midname'], $c['lastname'], $c['email1'], $c['email2'], $c['phone1'], $c['phone2'], $c['address1'], $c['address2'], $c['city'], $c['state'], $c['zip'], $c['country'], $c['institution'], $c['dept'], $c['website'], $sendmail_dailysummary, $enablebeta, $userid];
+		$sqlstring = "update users set user_firstname = ?, user_midname = ?, user_lastname = ?, user_email = ?, user_email2 = ?, user_phone1 = ?, user_phone2 = ?, user_address1 = ?, user_address2 = ?, user_city = ?, user_state = ?, user_zip = ?, user_country = ?, user_institution = ?, user_dept = ?, user_website = ?, user_enablebeta = ? where user_id = ?";
+		$params = [$c['firstname'], $c['midname'], $c['lastname'], $c['email1'], $c['email2'], $c['phone1'], $c['phone2'], $c['address1'], $c['address2'], $c['city'], $c['state'], $c['zip'], $c['country'], $c['institution'], $c['dept'], $c['website'], $enablebeta, $userid];
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 'ssssssssssssssssiii', ...$params);
+		mysqli_stmt_bind_param($stmt, 'ssssssssssssssssii', ...$params);
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
 		mysqli_stmt_close($stmt);
 
@@ -262,23 +260,31 @@
 	/* ----------------------------------------------- */
 	/* --------- RegenerateApiKey -------------------- */
 	/* ----------------------------------------------- */
+	/* creates or replaces the current user's API key. Needs API_ACCESS, or admin/site admin (admins
+	   don't need the flag, decision 2026-12-16). A key is created here when the user has access but no
+	   key yet (an admin without the flag, or a key deleted by hand) */
 	function RegenerateApiKey($username) {
+		if (!CanUseAPI()) {
+			Error("This account does not have API access");
+			return;
+		}
 		$sqlstring = "select apiuser_id from api_users where username = ? limit 1";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 's', $username);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
 		mysqli_stmt_close($stmt);
-		if (mysqli_num_rows($result) == 0) {
-			Error("No API access configured for this account");
-			return;
-		}
+		$haskey = (mysqli_num_rows($result) > 0);
+
 		$apiKey = bin2hex(random_bytes(32));
 		$algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : (defined('PASSWORD_ARGON2I') ? PASSWORD_ARGON2I : PASSWORD_BCRYPT);
 		$hash = password_hash($apiKey, $algo);
-		$sqlstring = "update api_users set credential = ? where username = ?";
+		if ($haskey)
+			$sqlstring = "update api_users set credential = ? where username = ?";
+		else
+			$sqlstring = "insert into api_users (credential, username) values (?, ?)";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'ss', $hash, $username);
-		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$hash, $username]);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, ['[hash]', $username]);
 		mysqli_stmt_close($stmt);
 		Notice("New API key (save this — it will not be shown again): <tt>$apiKey</tt>");
 	}
@@ -324,7 +330,6 @@
 		$dept = $h($row['user_dept']);
 
 		$login_type = $row['login_type'];
-		$dailycheck = ($row['sendmail_dailysummary'] == "1") ? "checked" : "";
 		$enablebeta = ($row['user_enablebeta'] == "1") ? "checked" : "";
 
 		$sqlstring = "select apiuser_id from api_users where username = ? limit 1";
@@ -332,7 +337,8 @@
 		mysqli_stmt_bind_param($stmt, 's', $username);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
 		mysqli_stmt_close($stmt);
-		$hasApiAccess = (mysqli_num_rows($result) > 0);
+		$hasApiKey = (mysqli_num_rows($result) > 0);
+		$hasApiAccess = CanUseAPI();
 
 		$sqlstring = "select count(*) 'count' from user_project where user_id = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
@@ -343,6 +349,10 @@
 		$projectcount = (int)$prow['count'];
 
 		ShowFlashMessage(); /* show any message from a mutating action that redirected here (PRG) */
+		/* a DOWNLOADS_ONLY account lands here when public downloads are turned off */
+		if (IsDownloadsOnlyUser() && empty($GLOBALS['cfg']['enablepublicdownloads'])) {
+			Notice("This account can only download shared datasets, and no datasets are available on this NiDB site");
+		}
 		?>
 		<span class="tiny">I have permissions to <?=$projectcount?> projects!<br><br></span>
 		<script type="text/javascript">
@@ -375,7 +385,7 @@
 						<form method="post" action="users.php" style="float:right; margin:0">
 							<input type="hidden" name="action" value="regenerateapikey">
 							<?=CSRFTokenField()?>
-							<button type="submit" class="ui basic green button">Regenerate API Key</button>
+							<button type="submit" class="ui basic green button"<? if ($hasApiKey) { ?> onclick="return confirm('Replace your API key? The current key stops working immediately.')"<? } ?>><?=$hasApiKey ? "Regenerate API Key" : "Create API Key"?></button>
 						</form>
 						<? } ?>
 					</div>
@@ -863,12 +873,6 @@
 							}
 						?>
 						</table>
-					</div>
-				</div>
-				<div class="field">
-					<label>Daily MR summary</label>
-					<div class="field">
-						<input type="checkbox" name="sendmail_dailysummary" <?=$dailycheck?> value="1">
 					</div>
 				</div>
 				

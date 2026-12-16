@@ -43,6 +43,7 @@
 	require "includes_php.php";
 	require "includes_html.php";
 	require "menu.php";
+	RequireUserPermission('PIPELINE', "pipelines"); /* user permission; admins bypass */
 
 	//PrintVariable($_POST, "POST");
 	//PrintVariable($_GET, "GET");
@@ -3433,6 +3434,7 @@
 				<? PostActionButton("pipelines.php", array('action' => 'exportanalysisresults', 'id' => (int)$id, 'returntab' => 'operations'), 'Export analysis', 'ui primary button'); ?>
 			</div>
 
+			<? if (UserPermissionAllowed('PACKAGES')) { ?>
 			<div class="raised card">
 				<div class="content">
 					<div class="header">
@@ -3445,6 +3447,7 @@
 				</div>
 				<a href="packages.php?action=addobject&objecttype=pipeline&objectids[]=<?=$id?>" class="ui primary brown button">Add to Package</a>
 			</div>
+			<? } ?>
 
 			<!--<div class="raised disabled card">
 				<div class="content">

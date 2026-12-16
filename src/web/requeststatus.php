@@ -280,7 +280,9 @@
 			$result = MySQLiQuery($sqlstring, __FILE__, __LINE__);
 		}
 		else {
-			$sqlstring = "select * from exports where username = ? order by submitdate desc$limit";
+			/* package exports are hidden without the PACKAGES user permission (see CanAccessExport()) */
+			$packagefilter = UserPermissionAllowed('PACKAGES') ? "" : " and (filetype is null or filetype <> 'package')";
+			$sqlstring = "select * from exports where username = ?$packagefilter order by submitdate desc$limit";
 			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 			mysqli_stmt_bind_param($stmt, "s", $GLOBALS['username']);
 			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, array($GLOBALS['username']));

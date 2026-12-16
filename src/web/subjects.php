@@ -1729,7 +1729,7 @@
 							<? if ($sp['canedit']) { ?>
 							<button class="ui primary button" onClick="window.location.href='subjects.php?action=editform&id=<?=$id?>'; return false;" style="width: 200px"> <i class="edit icon"></i>Edit subject</button>
 							<? } ?>
-							<? if ($isactive) { ?>
+							<? if ($isactive && UserPermissionAllowed('PACKAGES')) { ?>
 							<!-- adds all of this subject's enrollments the user can view (packages.php converts the subject to its enrollments) -->
 							<a href="packages.php?action=addobject&objecttype=subject&objectids[]=<?=(int)$id?>" class="ui basic brown button" style="width: 200px" title="Add this subject's data from every project you can view to a package"><img src="images/squirrel-icon-64.png" height="15"></img> &nbsp; Add to Package</a>
 							<? } ?>
@@ -1948,7 +1948,9 @@
 										<? if ($viewdata) { ?>
 										<a class="ui fluid primary button" href="enrollment.php?enrollmentid=<?=$enrollmentid?>">View Enrollment</a>
 										<br>
+										<? if (UserPermissionAllowed('PACKAGES')) { ?>
 										<a href="packages.php?action=addobject&objecttype=enrollment&objectids[]=<?=$enrollmentid?>" class="ui basic fluid brown button"><img src="images/squirrel-icon-64.png" height="15"></img> &nbsp; Add to Package</a>
+										<? } ?>
 										<a class="ui fluid basic button" href="timeline.php?enrollmentid=<?=$enrollmentid?>"><i class="clock icon"></i> View Timeline</a>
 										<a class="ui fluid basic button" href="subjects.php?action=print&id=<?=$id?>&enrollmentid=<?=$enrollmentid?>"><i class="clipboard list icon"></i> View Imaging Summary</a>
 										<? } else { ?>

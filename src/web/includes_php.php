@@ -109,7 +109,7 @@
 	/* get info if they are an admin (wouldn't want to store this in a cookie... if they're logged in for 3 months, they may no longer be an admin during that time */
 	/* bound: usernames are email addresses, which may legally contain quotes (N51) */
 	$username = (string)($username ?? '');
-	$sqlstring = "select user_isadmin, user_issiteadmin, login_type, user_enablebeta, user_id from users where username = ?";
+	$sqlstring = "select user_isadmin, user_issiteadmin, login_type, user_enablebeta, user_permissions, user_id from users where username = ?";
 	$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 	mysqli_stmt_bind_param($stmt, 's', $username);
 	$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
@@ -120,6 +120,16 @@
 	$issiteadmin = $row['user_issiteadmin'] ?? 0;
 	$enablebeta = $row['user_enablebeta'] ?? 0;
 	$_SESSION['enablebeta'] = $enablebeta;
+	/* user-level permissions (users.user_permissions set), read on every request so changes apply at once. See HasUserPermission() */
+	$userpermissions = (trim((string)($row['user_permissions'] ?? '')) == '') ? array() : explode(',', $row['user_permissions']);
+
+	/* DOWNLOADS_ONLY accounts may only use Available Datasets and My Account. Every other page sends
+	   them to their home page, which is also where they land after login (login goes to index.php).
+	   Pages that do their own authentication ($nologin: login, signup, the APIs) are not affected */
+	if (empty($nologin) && IsDownloadsOnlyUser() && !in_array(basename($_SERVER['SCRIPT_NAME'] ?? ''), DownloadsOnlyAllowedPages(), true)) {
+		DownloadsOnlyRedirect();
+	}
+
 	if (strtolower($row['login_type'] ?? '') == "guest") {
 		$isguest = 1;
 	}

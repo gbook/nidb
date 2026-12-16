@@ -58,14 +58,15 @@ Always branch on the **HTTP status code** and/or the `success` field, not on the
 
 ## 2. Getting an API key
 
-1. Log in to NiDB and open **My Account**.
-2. Click **Regenerate API Key**.
-3. Copy the key that is shown — **it is displayed only once** and is stored
-   only as a hash. If you lose it, regenerate a new one (which invalidates the old).
+Your account needs **API access**: an admin ticks **API access** under User Permissions in **Admin → Users**, which also creates your first key and shows it once. NiDB admins and site admins have API access without the box. Removing API access, or disabling the account, ends any open sessions at the next request.
 
-Your **API username** is your NiDB account username (the account must have API
-access configured). You will pass the username as `user` and the key as `token`
-to the `Authenticate` action.
+To get a new key:
+
+1. Log in to NiDB and open **My Account**.
+2. Click **Regenerate API Key** (or **Create API Key** if you don't have one yet).
+3. Copy the key that is shown. **It is displayed only once** and is stored only as a hash. If you lose it, regenerate a new one (which invalidates the old).
+
+Your **API username** is your NiDB account username. You will pass the username as `user` and the key as `token` to the `Authenticate` action.
 
 ---
 

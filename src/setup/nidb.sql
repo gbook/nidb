@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost
--- Generation Time: Dec 15, 2026 at 03:59 PM
+-- Generation Time: Dec 16, 2026 at 04:36 PM
 -- Server version: 10.5.29-MariaDB
 -- PHP Version: 8.3.33
 
@@ -3699,11 +3699,10 @@ CREATE TABLE `users` (
   `user_enabled` tinyint(1) DEFAULT 0,
   `user_isadmin` tinyint(1) DEFAULT 0,
   `user_issiteadmin` tinyint(1) DEFAULT 0,
-  `user_canimport` tinyint(1) DEFAULT 0,
-  `sendmail_dailysummary` tinyint(1) DEFAULT NULL,
   `user_enablebeta` tinyint(1) DEFAULT 0,
   `user_resettoken` varchar(64) DEFAULT NULL,
   `user_resetexpires` datetime DEFAULT NULL,
+  `user_permissions` set('API_ACCESS','CALENDAR','PIPELINE','PACKAGES','ID_MAPPER','DOWNLOADS_ONLY') DEFAULT NULL,
   `lastupdate` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `user_deleted` tinyint(1) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci ROW_FORMAT=DYNAMIC;

@@ -38,6 +38,7 @@
 	require "includes_php.php";
 	require "includes_html.php";
 	require "menu.php";
+	RequireUserPermission('PIPELINE', "pipelines"); /* user permission; admins bypass */
 
 	/* ----- setup variables ----- */
 	$action = GetVariable("action");

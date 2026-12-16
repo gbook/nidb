@@ -40,6 +40,7 @@
 	require "includes_php.php";
 	require "includes_html.php";
 	require "menu.php";
+	RequireUserPermission('CALENDAR', "the calendar"); /* user permission; admins bypass */
 
 	$currentcal = (int)($_COOKIE['currentcal'] ?? 0);
 

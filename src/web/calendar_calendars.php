@@ -40,6 +40,7 @@
 	require "includes_php.php";
 	require "includes_html.php";
 	require "menu.php";
+	RequireUserPermission('CALENDAR', "the calendar"); /* user permission; admins bypass */
 
 	/* ----- setup variables ----- */
 	$action = GetSafeAction(array("add", "edit", "delete")); /* mutating actions require POST + CSRF token */
