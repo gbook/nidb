@@ -1774,19 +1774,10 @@
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$datasetid]);
 		mysqli_stmt_close($stmt);
 		$grants = array();
-		$listed = array();
 		while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
 			$grants[] = $row;
-			$listed[(int)$row['user_id']] = true;
 		}
 
-		/* users who can be added: active (enabled and not deleted), not already listed */
-		$users = array();
-		$result = MySQLiQuery("select user_id, username, user_fullname from users where user_enabled = 1 and (user_deleted is null or user_deleted = 0) order by username", __FILE__, __LINE__);
-		while ($result && !is_array($result) && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
-			if (!isset($listed[(int)$row['user_id']]))
-				$users[] = $row;
-		}
 		$now = time();
 		?>
 		<div class="ui container">
@@ -1806,13 +1797,15 @@
 				<input type="hidden" name="action" value="addgrant">
 				<input type="hidden" name="datasetid" value="<?=$datasetid?>">
 				<div class="inline fields">
-					<div class="field">
-						<select name="userid" class="ui search dropdown" required>
-							<option value="">Add a user...</option>
-							<? foreach ($users as $u) { ?>
-							<option value="<?=(int)$u['user_id']?>"><?=htmlspecialchars($u['username'] ?? '')?><? if (trim($u['user_fullname'] ?? '') != '') { echo " - " . htmlspecialchars($u['user_fullname']); } ?></option>
-							<? } ?>
-						</select>
+					<div class="field" style="width: 42em">
+						<!-- type a username or email address; matching active users not already listed are looked up as you type (ajaxapi.php searchusers) -->
+						<div class="ui fluid search selection dropdown" id="grantuser">
+							<input type="hidden" name="userid" required>
+							<i class="search icon"></i>
+							<input type="text" class="search" autocomplete="off">
+							<div class="default text">Type a username or email address...</div>
+							<div class="menu"></div>
+						</div>
 					</div>
 					<div class="field">
 						<label>Expires</label>
@@ -1888,7 +1881,17 @@
 		</div>
 		<script>
 			$(document).ready(function() {
-				$('.ui.search.dropdown').dropdown({ fullTextSearch: true });
+				$('#grantuser').dropdown({
+					apiSettings: {
+						url: 'ajaxapi.php?action=searchusers&datasetid=<?=(int)$datasetid?>&term={query}',
+						cache: false
+					},
+					minCharacters: 2,
+					saveRemoteData: false,
+					filterRemoteData: false,
+					showOnFocus: false,
+					message: { noResults: 'No matching active users' }
+				});
 				/* the downloads' actions menus: 'hide' so choosing an item doesn't replace the cog with the item's text */
 				$('.ui.downloadactions.dropdown').dropdown({ action: 'hide' });
 				$('.downloadcounts').popup({ hoverable: false });

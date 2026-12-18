@@ -131,6 +131,9 @@
 		case 'checkuser':
 			CheckUsername($username);
 			break;
+		case 'searchusers':
+			SearchUsers($term, GetVariable("datasetid"));
+			break;
 		case 'remoteexportstatus':
 			RemoteExportStatus($connectionid, $transactionid, $detail, $total);
 			break;
@@ -629,6 +632,41 @@
 		$msg = htmlspecialchars($msg);
 		if ($exists && $writeable) { $icon = "green check circle"; } else { $icon = "red exclamation circle"; }
 		echo " <div class='ui left pointing label'><i class='$icon icon'></i> $msg</div>";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SearchUsers ------------------------ */
+	/* -------------------------------------------- */
+	/* admin-only lookup for admindownloads.php's "add a user" box. Matches active (enabled and not
+	   deleted) users by username or email address, leaving out users already listed for the dataset.
+	   Answers in the Fomantic dropdown remote format */
+	function SearchUsers($term, $datasetid) {
+		JsonHeader();
+		if (!IsAdminUser()) {
+			echo json_encode(['success' => false, 'results' => []]);
+			return;
+		}
+		$term = trim((string)$term);
+		$datasetid = (int)$datasetid;
+		$results = array();
+		if (strlen($term) >= 2) {
+			/* treat % and _ in the typed text literally */
+			$like = '%' . addcslashes($term, '\\%_') . '%';
+			$sqlstring = "select user_id, username, user_fullname from users where user_enabled = 1 and (user_deleted is null or user_deleted = 0) and (username like ? or user_email like ?) and user_id not in (select user_id from publicdataset_user where publicdataset_id = ?) order by username limit 25";
+			$params = [$like, $like, $datasetid];
+			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'ssi', ...$params);
+			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+			while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
+				$text = htmlspecialchars($row['username'] ?? '');
+				if (trim($row['user_fullname'] ?? '') != '')
+					$text .= ' - ' . htmlspecialchars($row['user_fullname']);
+				$results[] = ['name' => $text, 'value' => (int)$row['user_id']];
+			}
+			mysqli_stmt_close($stmt);
+		}
+		echo json_encode(['success' => true, 'results' => $results]);
 	}
 
 
