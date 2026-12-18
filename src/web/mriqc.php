@@ -65,6 +65,7 @@
 
 		$rowdata = array();
 		$alldata = array();
+		$vals = array(); /* non-blank values of each metric, for its min/max color scale */
 
 		/* get list of qc metrics */
 		$resultNames = array();
@@ -145,13 +146,14 @@
 			foreach ($alldata as $uid => $studies) {
 				foreach ($studies as $studynum => $series) {
 					foreach ($series as $seriesnum => $metrics) {
-						$seriesdesc = $alldata[$uid][$studynum][$seriesnum]['desc'];
-						$subjectRowID = $alldata[$uid][$studynum][$seriesnum]['subjectid'];
-						$studyRowID = $alldata[$uid][$studynum][$seriesnum]['studyid'];
+						$seriesdesc = $metrics['desc'] ?? '';
+						$subjectRowID = $metrics['subjectid'] ?? '';
+						$studyRowID = $metrics['studyid'] ?? '';
 						
 						$rowstr = "{ subjectid: \"$subjectRowID\", studyid: \"$studyRowID\", uid: \"$uid\", studynum: \"$studynum\", seriesnum: \"$seriesnum\", seriesdesc: \"$seriesdesc\"";
 						foreach ($resultNames as $metric) {
-							$value = $alldata[$uid][$studynum][$seriesnum][$metric];
+							/* a series doesn't necessarily have every metric */
+							$value = $metrics[$metric] ?? null;
 							
 							if ((!is_null($value)) && ($value != ""))
 								$vals[$metric][] = $value;
@@ -251,8 +253,10 @@
 						{ headerName: "SeriesDesc", field: "seriesdesc", editable: false },
 						<?
 							foreach ($resultNames as $metric) {
-								$min = min($vals[$metric]);
-								$max = max($vals[$metric]);
+								/* a metric with no values at all has no range (min/max of an empty array is fatal in PHP 8) */
+								$metricvals = $vals[$metric] ?? array();
+								$min = (count($metricvals) > 0) ? min($metricvals) : 0;
+								$max = (count($metricvals) > 0) ? max($metricvals) : 0;
 								echo "{
 									headerName: \"$metric\",
 									field: \"$metric\",

@@ -874,9 +874,13 @@
 	/* -------------------------------------------- */
 	/* ------- ChangeProject ---------------------- */
 	/* -------------------------------------------- */
-	/* this function moves studies from enrollment
-		in one project to enrollment in another
-		all within a subject, not across subjects.
+	/* this function moves an enrollment's imaging
+		studies, observations, interventions, diagnoses,
+		project alternate IDs, enrollment tags and
+		package links to the subject's enrollment in
+		another project (vitals are stored as
+		observations), and ends the old enrollment.
+		All within a subject, not across subjects.
 		Requires project admin on the current project
 		and Edit Data on the new project
 	   -------------------------------------------- */
@@ -906,6 +910,9 @@
 			return;
 		}
 	
+		/* all-or-nothing: a failed query stops the page before the commit, and the uncommitted
+		   transaction is rolled back when the connection closes */
+		StartSQLTransaction();
 		?>
 		<ol>
 		<?
@@ -917,14 +924,6 @@
 		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
 		mysqli_stmt_close($stmt);
 		if (!$row) {
-			/* un-enroll from previous project */
-			echo "<li>Ending enrollment in current project";
-			$sqlstring = "update enrollment set enroll_enddate = now() where enrollment_id = ?";
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 'i', $enrollmentid);
-			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$enrollmentid]);
-			mysqli_stmt_close($stmt);
-			
 			/* enroll in new project */
 			echo "<li>Creating enrollment in new project";
 			$sqlstring = "insert into enrollment (project_id, subject_id, enroll_startdate) values (?, ?, now())";
@@ -936,18 +935,60 @@
 			$msg = "Subject moved to new project";
 		}
 		else {
+			/* the existing enrollment may have been ended earlier. It now holds the data, so re-open it */
 			$new_spid = (int)$row['enrollment_id'];
-			$msg = "Subject already enrolled in this project. Studies moved to new project";
+			echo "<li>Using the existing enrollment in the new project";
+			$sqlstring = "update enrollment set enroll_enddate = NULL where enrollment_id = ?";
+			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'i', $new_spid);
+			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$new_spid]);
+			mysqli_stmt_close($stmt);
+			$msg = "Subject already enrolled in this project. Data moved to the existing enrollment";
 		}
 
-		/* change all old enrollmentids to the new id in the studies table */
-		echo "<li>Moving existing studies to the new enrollment";
-		$sqlstring = "update studies set enrollment_id = ? where enrollment_id = ?";
+		/* un-enroll from previous project */
+		echo "<li>Ending enrollment in current project";
+		$sqlstring = "update enrollment set enroll_enddate = now() where enrollment_id = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 'ii', $new_spid, $enrollmentid);
-		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$new_spid, $enrollmentid]);
+		mysqli_stmt_bind_param($stmt, 'i', $enrollmentid);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$enrollmentid]);
 		mysqli_stmt_close($stmt);
+
+		/* point the old enrollment's data at the new enrollment. Table names are fixed here, not from input.
+		   Tables with a unique key that includes enrollment_id use 'update ignore': a row the new
+		   enrollment already has (same alternate ID, tag or package) is skipped, and the leftover
+		   duplicate on the old enrollment is then removed. The project checklist and missing-data
+		   rows stay on the old enrollment, because they refer to the old project's checklist items */
+		$movetables = array(
+			'studies' => array('imaging studies', false),
+			'observations' => array('observations', false),
+			'interventions' => array('interventions', false),
+			'diagnosis' => array('diagnoses', false),
+			'subject_altuid' => array('project alternate IDs', true),
+			'tags' => array('enrollment tags', true),
+			'package_enrollments' => array('package links', true)
+		);
+		foreach ($movetables as $table => list($label, $unique)) {
+			echo "<li>Moving $label to the new enrollment";
+			$ignore = $unique ? "ignore" : "";
+			$sqlstring = "update $ignore `$table` set enrollment_id = ? where enrollment_id = ?";
+			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'ii', $new_spid, $enrollmentid);
+			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$new_spid, $enrollmentid]);
+			echo " (" . (int)mysqli_stmt_affected_rows($stmt) . ")";
+			mysqli_stmt_close($stmt);
+
+			if ($unique) {
+				$sqlstring = "delete from `$table` where enrollment_id = ?";
+				$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+				mysqli_stmt_bind_param($stmt, 'i', $enrollmentid);
+				MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$enrollmentid]);
+				mysqli_stmt_close($stmt);
+			}
+		}
 		?></ol><?
+
+		CommitSQLTransaction();
 
 		Notice($msg);
 	}
@@ -1975,7 +2016,7 @@
 												<input type="hidden" name="action" value="changeproject">
 												<input type="hidden" name="enrollmentid" value="<?=$enrollmentid?>">
 												<br>
-													Un-enroll subject from this project and enroll in this project. Moves all imaging, observations, and interventions.
+													Un-enroll subject from this project and enroll in this project. Moves all imaging, observations, interventions, and diagnoses.
 													<select class="ui dropdown" name="newprojectid" required>
 														<option value="">Select new project...</option>
 													<?
@@ -2862,14 +2903,14 @@
 					mysqli_stmt_bind_param($stmt, $types, ...$params);
 					$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
 					mysqli_stmt_close($stmt);
-					$numhidden = 0;
 					while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
 						$id = (int)$row['subject_id'];
 						$sp = GetSubjectPermissions($id);
 
-						/* don't let a search on a field the user can't see reveal its value */
-						if ((($searchname != "") || ($searchdob != "")) && (!$sp['viewphi'])) { $numhidden++; continue; }
-						if ((($searchaltuid != "") || ($searchgender != "")) && (!$sp['hasaccess'])) { $numhidden++; continue; }
+						/* don't let a search on a field the user can't see reveal its value, or even that
+						   something matched (a hidden-match count would show the person is a subject) */
+						if ((($searchname != "") || ($searchdob != "")) && (!$sp['viewphi'])) { continue; }
+						if ((($searchaltuid != "") || ($searchgender != "")) && (!$sp['hasaccess'])) { continue; }
 
 						$name = $row['name'];
 						$uid = $row['uid'];
@@ -2941,15 +2982,6 @@
 						</tr>
 						<? 
 						$subjectsfound++;
-					}
-					if ($numhidden > 0) {
-						?>
-						<tr>
-							<td colspan="11" align="center" style="color: #555555; padding:8px; font-size:10pt">
-								<?=$numhidden?> matching subject(s) not shown because you do not have permission to view the searched fields
-							</td>
-						</tr>
-						<?
 					}
 				}
 				?>
