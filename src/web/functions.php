@@ -5435,7 +5435,10 @@
 		
 		?>
 		<br><br>
-		<div class="ui message"><?
+		<div class="ui message">
+		<?
+		
+		$enablebackup = 0;
 		
 		/* escape all the variables and put them back into meaningful variable names */
 		foreach ($c as $key => $value) {

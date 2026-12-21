@@ -140,9 +140,13 @@
 						</div>
 					</div>
 				</div>
-				<div class="column">
+				<div class="center aligned column">
 					<a class="ui primary button" href="data.php"><i class="cloud upload icon"></i> Import</a> &nbsp; 
 					<a class="ui primary button" href="search.php"><i class="search icon"></i> Search / Export</a>
+					<? if ($GLOBALS['cfg']['enablepublicdownloads'] ?? false) { ?>
+					<br><br>
+					<a class="ui green button" href="publicdatasets.php"> Public Datasets</a>
+					<? } ?>
 				</div>
 			</div>
 			<br><br>
