@@ -102,7 +102,7 @@
 			<table class="ui celled table">
 				<tr>
 					<td><h3 class="header">NiDB version</h3></td>
-					<td><?=GetNiDBVersion();?></td>
+					<td><?=htmlspecialchars((string)GetNiDBVersion(), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
 				</tr>
 				<tr>
 					<td><h3 class="header">NiDB checks</h3></td>
@@ -114,7 +114,7 @@
 				</tr>
 				<tr>
 					<td><h3 class="header">Uptime</h3></td>
-					<td><pre><?=trim(`uptime`)?></pre></td>
+					<td><pre><?=htmlspecialchars(trim((string)`uptime`), ENT_QUOTES | ENT_SUBSTITUTE)?></pre></td>
 				</tr>
 				<tr>
 					<td><h3 class="header">Memory</h3></td>
@@ -145,17 +145,17 @@
 							<div style="font-size:0.85em;color:#555"><?= fmtBytes($memAvail) ?> free of <?= fmtBytes($memTotal) ?> total</div>
 						</div>
 						<?php } ?>
-						<pre style="margin:0"><?= trim(`free -h`) ?></pre>
+						<pre style="margin:0"><?=htmlspecialchars(trim((string)`free -h`), ENT_QUOTES | ENT_SUBSTITUTE)?></pre>
 						</div>
 					</td>
 				</tr>
 				<tr>
 					<td><h3 class="header">CPU cores</h3></td>
-					<td><pre><?=trim(`nproc`)?></pre></td>
+					<td><pre><?=htmlspecialchars(trim((string)`nproc`), ENT_QUOTES | ENT_SUBSTITUTE)?></pre></td>
 				</tr>
 				<tr>
 					<td><h3 class="header">Disk usage</h3></td>
-					<td><pre><?=trim(`df -Th`)?></pre></td>
+					<td><pre><?=htmlspecialchars(trim((string)`df -Th`), ENT_QUOTES | ENT_SUBSTITUTE)?></pre></td>
 				</tr>
 				<tr>
 					<td><h3 class="header">Directories</h3><span class="tiny">All <tt>cfg['*dir']</tt> paths</span></td>
@@ -215,7 +215,7 @@
 					</td>
 				</tr>
 				<tr>
-					<td><h3 class="header">Crontab for <tt><?=trim(`whoami`)?></tt></h3></td>
+					<td><h3 class="header">Crontab for <tt><?=htmlspecialchars(trim((string)`whoami`), ENT_QUOTES | ENT_SUBSTITUTE)?></tt></h3></td>
 					<td>
 						<?
 							$crontab = trim(`crontab -l`);
@@ -231,7 +231,7 @@
 							if (!contains($crontab, "nidb qc")) Error("qc module is not listed in crontab", false);
 							if (!contains($crontab, "nidb upload")) Error("upload module is not listed in crontab", false);
 						?>
-						<pre><?=$crontab?></pre>
+						<pre><?=htmlspecialchars((string)($crontab ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></pre>
 					</td>
 				</tr>
 				<tr>
@@ -360,8 +360,8 @@
 					<td>
 						<b>OS</b> <tt><?=php_uname()?></tt><br>
 						<b>PHP</b> <tt><?=phpversion()?></tt><br>
-						<b>MySQL</b> <tt><?=trim(`mysql -V`)?></tt><br>
-						<b>ImageMagick</b> <tt><?=trim(`convert --version`)?></tt><br>
+						<b>MySQL</b> <tt><?=htmlspecialchars(trim((string)`mysql -V`), ENT_QUOTES | ENT_SUBSTITUTE)?></tt><br>
+						<b>ImageMagick</b> <tt><?=htmlspecialchars(trim((string)`convert --version`), ENT_QUOTES | ENT_SUBSTITUTE)?></tt><br>
 					</td>
 				</tr>
 				<tr>
@@ -430,10 +430,10 @@
 										$module_laststop = $module_laststop ? date("D M j, Y H:i:s", strtotime($module_laststop)) : "";
 								?>
 								<tr>
-									<td><b><?=$module_name?></b></td>
-									<td><a href="adminmodules.php?action=viewlogs&modulename=<?=$module_name?>">view logs</a></td>
-									<td style="color: <?=$color?>"><?=$module_status?></td>
-									<td><?=$module_numrunning?></td>
+									<td><b><?=htmlspecialchars((string)($module_name ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></b></td>
+									<td><a href="adminmodules.php?action=viewlogs&modulename=<?=urlencode($module_name ?? '')?>">view logs</a></td>
+									<td style="color: <?=$color?>"><?=htmlspecialchars((string)($module_status ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+									<td><?=htmlspecialchars((string)($module_numrunning ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
 									<td><?=$module_laststop?></td>
 									<td><?=$runtime?></td>
 									<td>
@@ -457,14 +457,14 @@
 					</td>
 				</tr>
 				<tr>
-					<td><h3 class="header"><a href="adminmodules.php?action=viewlogs&modulename=import" title="View import logs">Import module</a><br><span class="tiny"><?=$GLOBALS['cfg']['incomingdir']?></span></h3></td>
+					<td><h3 class="header"><a href="adminmodules.php?action=viewlogs&modulename=import" title="View import logs">Import module</a><br><span class="tiny"><?=htmlspecialchars((string)($GLOBALS['cfg']['incomingdir'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></span></h3></td>
 					<td>
 						<?=$numdicomfiles?> queued files<br>
 						<?=$numdicomdirs?> queued directories<br>
 					</td>
 				</tr>
 				<tr>
-					<td><h3 class="header"><a href="adminmodules.php?action=viewlogs&modulename=importuploaded" title="View importuploaded.pl logs">Import Uploads module</a><br><span class="tiny"><?=$GLOBALS['cfg']['uploadeddir']?></span></h3></td>
+					<td><h3 class="header"><a href="adminmodules.php?action=viewlogs&modulename=importuploaded" title="View importuploaded.pl logs">Import Uploads module</a><br><span class="tiny"><?=htmlspecialchars((string)($GLOBALS['cfg']['uploadeddir'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></span></h3></td>
 					<td>
 						<?=$numimportpending?> requests pending<br>
 						<?=$numimportdirs?> queued directories<br>
@@ -509,12 +509,12 @@
 								$pp_currentstudy = $row['pp_currentstudy'];
 								?>
 								<tr>
-									<td><?=$pp_processid?></td>
-									<td><?=$pp_status?></td>
-									<td><?=$pp_startdate?></td>
-									<td><?=$pp_lastcheckin?></td>
-									<td><?=$pipelinename?></td>
-									<td><?=$pp_currentstudy?></td>
+									<td><?=htmlspecialchars((string)($pp_processid ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+									<td><?=htmlspecialchars((string)($pp_status ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+									<td><?=htmlspecialchars((string)($pp_startdate ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+									<td><?=htmlspecialchars((string)($pp_lastcheckin ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+									<td><?=htmlspecialchars((string)($pipelinename ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+									<td><?=htmlspecialchars((string)($pp_currentstudy ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
 								</tr>
 								<?
 							}

@@ -27,15 +27,17 @@
 	define("LEGIT_REQUEST", true);
 
 	$nologin = true;
-	//$debug = true;
 	
 	require "functions.php";
 	require "includes_php.php";
 	require "nidbapi.php";
 
 	/* ----- setup variables ----- */
-	$u = GetVariable("u");
-	$p = GetVariable("p");
+	/* the login is only read from POST, never from the URL, which ends up in access logs (P6) */
+	$u = $_POST['u'] ?? '';
+	$p = $_POST['p'] ?? '';
+	if (!is_string($u)) $u = '';
+	if (!is_string($p)) $p = '';
 	
 	/* before even checking any more variables... (I know, they're already accepted by PHP)
 	... into variables inside the program, authenticate */
@@ -44,7 +46,8 @@
 		exit(0);
 	}
 	
-	/* assuming good authentication, continue */
+	/* assuming good authentication, continue. Use the account's own username, not what was sent */
+	$u = $GLOBALS['username'];
 	$action = GetVariable("action");
 	$uuid = GetVariable("uuid");
 	$anonymize = GetVariable("anonymize");
@@ -64,19 +67,12 @@
 	$matchidonly = GetVariable("matchidonly");
 	$altuids = GetVariable("altuids");
 	$seriesnotes = GetVariable("seriesnotes");
-	$debug = GetVariable("debug");
-
-	if ($debug) {
-		print_r($_POST);
-		echo "FILES: \n";
-		print_r($_FILES);
-	}
 	
 	switch($action) {
 		case 'UploadDICOM': UploadDICOM($uuid, $dob, $age, $sex, $seriesnotes, $altuids, $anonymize, $dataformat, $modality, $numfiles, $equipmentid, $siteid, $projectid, $instanceid, $matchidonly, $transactionid); break;
 		case 'getUID': GetUIDFromAltUID($altuid); break;
 		case 'getInstanceList': GetInstanceList($u); break;
-		case 'getProjectList': GetProjectList($u, $instance); break;
+		case 'getProjectList': GetProjectList($instance); break;
 		case 'getSiteList': GetSiteList($u, $instance); break;
 		case 'getEquipmentList': GetEquipmentList(); break;
 		case 'startTransaction': StartTransaction($u); break;
@@ -134,18 +130,22 @@
 			return false;
 		}
 		
-		//$sqlstring = "select user_id from users where (username = '$username' or username = sha1('$username')) and (password = sha1('$password') or password = '$password') and user_enabled = 1";
+		/* the password can be sent as its SHA-1 hash, which is what the NiDB Uploader and remote NiDB exports
+		   do. They will move to api2.php once every server is on PHP 8 */
 
 		$q = mysqli_stmt_init($GLOBALS['linki']);
-		mysqli_stmt_prepare($q, "select user_id from users where (username = ? or username = sha1(?)) and (password = sha1(?) or password = ?) and user_enabled = 1");
+		mysqli_stmt_prepare($q, "select user_id, username, user_isadmin, user_issiteadmin from users where (username = ? or username = sha1(?)) and (password = sha1(?) or password = ?) and user_enabled = 1 and (user_deleted is null or user_deleted = 0)");
 		mysqli_stmt_bind_param($q, 'ssss', $username, $username, $password, $password);
 		$result = MySQLiBoundQuery($q, __FILE__, __LINE__);
 		
-		//echo "[SQL: $sqlstring]";
-		//$result = MySQLiQuery($sqlstring, __FILE__, __LINE__);
 		if ($result && (mysqli_num_rows($result) > 0)) {
 			$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+			/* this page has no session, so set what the permission functions in functions.php read */
 			$GLOBALS['userid'] = $row['user_id'];
+			$GLOBALS['username'] = $row['username'];
+			$GLOBALS['isadmin'] = GetMySQLTinyInt($row['user_isadmin']);
+			$GLOBALS['issiteadmin'] = GetMySQLTinyInt($row['user_issiteadmin']);
+			$_SESSION['userid'] = $row['user_id'];
 			return true;
 		}
 		else {
@@ -198,10 +198,34 @@
 
 	
 	/* -------------------------------------------- */
+	/* ------- IsOwnTransaction ------------------- */
+	/* -------------------------------------------- */
+	/* true if this user started the transaction. Admins can use any transaction */
+	function IsOwnTransaction($tid) {
+		$tid = (int)$tid;
+		if ($tid < 1) return false;
+		$sqlstring = "select transaction_username from import_transactions where importtrans_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $tid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$tid]);
+		mysqli_stmt_close($stmt);
+		$row = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		if (!$row) return false;
+		if (IsAdminUser()) return true;
+		$owner = strtolower(trim((string)$row['transaction_username']));
+		return (($owner != "") && ($owner === strtolower(trim((string)$GLOBALS['username']))));
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- EndTransaction --------------------- */
 	/* -------------------------------------------- */
 	function EndTransaction($tid) {
 		$tid = (int)$tid;
+		if (!IsOwnTransaction($tid)) {
+			echo "ERROR_INVALID_TRANSACTIONID";
+			return;
+		}
 		$stmt = mysqli_prepare($GLOBALS['linki'], "update import_transactions set transaction_enddate = now(), transaction_status = 'uploadcomplete' where importtrans_id = ?");
 		mysqli_stmt_bind_param($stmt, 'i', $tid);
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__);
@@ -215,6 +239,10 @@
 	/* -------------------------------------------- */
 	function GetTransactionStatus($transactionid) {
 		$transactionid = (int)$transactionid;
+		if (!IsOwnTransaction($transactionid)) {
+			echo "null"; /* the same as a transaction with no imports */
+			return;
+		}
 		
 		$stmt = mysqli_prepare($GLOBALS['linki'], "select a.*, b.project_name, c.site_name, d.instance_name from import_requests a left join projects b on a.import_projectid = b.project_id left join nidb_sites c on a.import_siteid = c.site_id left join instance d on a.import_instanceid = d.instance_id where a.import_transactionid = ? order by import_datetime desc");
 		mysqli_stmt_bind_param($stmt, 'i', $transactionid);
@@ -236,6 +264,10 @@
 	/* -------------------------------------------- */
 	function GetArchiveStatus($transactionid) {
 		$transactionid = (int)$transactionid;
+		if (!IsOwnTransaction($transactionid)) {
+			echo "null"; /* the same as a transaction with no imports */
+			return;
+		}
 
 		$stmt = mysqli_prepare($GLOBALS['linki'], "select importrequest_id from import_requests where import_transactionid = ?");
 		mysqli_stmt_bind_param($stmt, 'i', $transactionid);
@@ -269,14 +301,24 @@
 	function GetUIDFromAltUID($altuid) {
 		$altuid = (string)$altuid;
 
-		$stmt = mysqli_prepare($GLOBALS['linki'], "select uid from subjects where subject_id in (select subject_id from subject_altuid where altuid = ?)");
+		$sqlstring = "select s.uid, e.project_id from subject_altuid a join subjects s on a.subject_id = s.subject_id left join enrollment e on s.subject_id = e.subject_id where a.altuid = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 's', $altuid);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$altuid]);
 		mysqli_stmt_close($stmt);
 		
+		$rows = array();
+		while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)))
+			$rows[] = $row;
+
+		/* only subjects enrolled in a project where the user has View Data. GetPerm() treats project 0 as
+		   'any project', so a subject with no enrollment is only returned to admins */
+		$perms = GetCurrentUserProjectPermissions(array_column($rows, 'project_id'));
 		$uids = array();
-		while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
-			$uids[] = $row['uid'];
+		foreach ($rows as $row) {
+			$pid = (int)$row['project_id'];
+			if (IsAdminUser() || (($pid > 0) && GetPerm($perms, 'viewdata', $pid)))
+				$uids[$row['uid']] = $row['uid'];
 		}
 		if (count($uids) > 0) {
 			echo implode(',',$uids);
@@ -310,20 +352,26 @@
 	/* -------------------------------------------- */
 	/* ------- GetProjectList --------------------- */
 	/* -------------------------------------------- */
-	function GetProjectList($u, $instance) {
-		$u = (string)$u;
+	/* the projects in this instance that the user can upload into (Edit Data) */
+	function GetProjectList($instance) {
 		$instance = (string)$instance;
 		
-		$stmt = mysqli_prepare($GLOBALS['linki'], "select * from projects a left join user_project b on a.project_id = b.project_id left join users c on b.user_id = c.user_id where c.username = ? and a.instance_id = (select instance_id from instance where instance_uid = ?) and (b.view_data = 1 or b.view_phi = 1 or b.write_data = 1 or b.write_phi = 1) order by a.project_name");
-		mysqli_stmt_bind_param($stmt, 'ss', $u, $instance);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
+		$sqlstring = "select project_id, project_name from projects where instance_id = (select instance_id from instance where instance_uid = ?) order by project_name";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 's', $instance);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$instance]);
 		mysqli_stmt_close($stmt);
 		
+		$rows = array();
+		while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)))
+			$rows[] = $row;
+
+		$perms = GetCurrentUserProjectPermissions(array_column($rows, 'project_id'));
 		$projects = array();
-		while ($result && ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))) {
-			$projectid = $row['project_id'];
-			$projectname = $row['project_name'];
-			$projects[] = "$projectid|$projectname";
+		foreach ($rows as $row) {
+			$projectid = (int)$row['project_id'];
+			if (($projectid > 0) && GetPerm($perms, 'modifydata', $projectid))
+				$projects[] = "$projectid|" . $row['project_name'];
 		}
 		if (count($projects) > 0) {
 			echo implode(',',$projects);
@@ -428,6 +476,32 @@
 			exit(0);
 		}
 		
+		/* the user needs Edit Data on the project, which must belong to the instance that was sent (P6) */
+		$projectRowID = (int)$projectRowID;
+		$perms = GetCurrentUserProjectPermissions(array($projectRowID));
+		if (($projectRowID < 1) || !GetPerm($perms, 'modifydata', $projectRowID)) {
+			echo "ERROR_NO_PERMISSION";
+			exit(0);
+		}
+		$sqlstring = "select project_id from projects where project_id = ? and instance_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		$instanceRowID = (int)$instanceRowID;
+		mysqli_stmt_bind_param($stmt, 'ii', $projectRowID, $instanceRowID);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$projectRowID, $instanceRowID]);
+		mysqli_stmt_close($stmt);
+		if (!$result || (mysqli_num_rows($result) < 1)) {
+			echo "ERROR_INVALID_PROJECTID";
+			exit(0);
+		}
+		
+		/* an upload can only be added to the user's own transaction. Blank, 0, or -1 is no transaction */
+		if (($transactionid !== null) && ($transactionid < 1))
+			$transactionid = null;
+		if (($transactionid !== null) && !IsOwnTransaction($transactionid)) {
+			echo "ERROR_INVALID_TRANSACTIONID";
+			exit(0);
+		}
+		
 		/* get the siteRowID */
 		$siteRowID = LookupRowID('nidb_sites', 'site_id', 'site_uid', $siteid);
 		if ($siteRowID == "") {
@@ -462,8 +536,9 @@
 				$behsavepath = $GLOBALS['cfg']['uploadeddir'] . "/$uploadID/beh";
 		
 				/* go through all the files and save them */
-				mkdir($savepath, 0777, true);
-				chmod($savepath, 0777);
+				/* the web server and the import module both run as the nidb user */
+				mkdir($savepath, 0770, true);
+				chmod($savepath, 0770);
 				foreach ($_FILES['files']['name'] as $i => $name) {
 					/* client-supplied filename: never allow directory components */
 					$name = basename($name);
@@ -474,18 +549,15 @@
 					if (move_uploaded_file($_FILES['files']['tmp_name'][$i], "$savepath/$name")) {
 						$filesize = filesize("$savepath/$name");
 						if ($filesize > 0) {
-							if ($GLOBALS['debug'] == 1) echo "RECEIVED $savepath/$name\n";
 							$numfilessuccess++;
-							chmod("$savepath/$name", 0777);
+							chmod("$savepath/$name", 0660);
 							$filemd5 = strtoupper(md5_file("$savepath/$name"));
 							$md5list[] = $filemd5;
-							if ($GLOBALS['debug'] == 1) echo date('c') . " [MD5: $filemd5]\n";
 							$success = 1;
 							
 							$report .= date('c'). "\t$name\t$savepath/$name\t$filemd5\t$filesize\tFile successfully received\n";
 						}
 						else {
-							if ($GLOBALS['debug'] == 1) echo "ERROR filesize is 0 [$savepath/$name]\n";
 							$numfilesfail++;
 							$success = 0;
 							
@@ -493,7 +565,6 @@
 						}
 					}
 					else {
-						if ($GLOBALS['debug'] == 1) echo "ERROR moving [" . $_FILES['files']['tmp_name'][$i] . "] to [$savepath/$name]\n";
 						$numfilesfail++;
 						$success = 0;
 						
@@ -504,8 +575,8 @@
 				
 				/* go through all the beh files and save them */
 				if (isset($_FILES['behs'])){ 
-					mkdir($behsavepath, 0777, true);
-					chmod($behsavepath, 0777);
+					mkdir($behsavepath, 0770, true);
+					chmod($behsavepath, 0770);
 					foreach ($_FILES['behs']['name'] as $i => $name) {
 						$name = basename($name);
 						$numbehtotal++;
@@ -513,7 +584,7 @@
 						$filesize = 0;
 						if (move_uploaded_file($_FILES['behs']['tmp_name'][$i], "$behsavepath/$name")) {
 							$numbehsuccess++;
-							chmod("$behsavepath/$name", 0777);
+							chmod("$behsavepath/$name", 0660);
 							$filemd5 = strtoupper(md5_file("$behsavepath/$name"));
 							$md5list[] = $filemd5;
 							$filesize = filesize("$behsavepath/$name");

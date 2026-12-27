@@ -264,6 +264,8 @@
 		mysqli_stmt_bind_param($stmt, $types, ...$params);
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
 		mysqli_stmt_close($stmt);
+		if ($password != "")
+			RefreshPasswordStamp($id); /* if this is your own account, stay logged in here (N92) */
 
 		/* delete all previous rows from the user_instance table for this user */
 		$sqlstring = "delete from user_instance where user_id = ?";
@@ -845,7 +847,7 @@
 		else {
 			$formaction = "add";
 			$enabledcheck = "checked"; /* new users are enabled unless unchecked */
-			$formtitle = "Adding new user to the <b>" . $_SESSION['instancename'] . "</b> instance";
+			$formtitle = "Adding new user to the <b>" . htmlspecialchars((string)($_SESSION['instancename'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE) . "</b> instance";
 			$submitbuttonlabel = "Add";
 		}
 		
@@ -1125,7 +1127,7 @@
 						}
 						?>
 						<tr>
-							<td colspan="7"><label><input type="checkbox" value="<?=$instance_id?>" name="instanceid[]" class="instances" id="instance<?=$instance_id;?>" <?=$checked?>> <b><?=$instance_name?></b></label></td>
+							<td colspan="7"><label><input type="checkbox" value="<?=$instance_id?>" name="instanceid[]" class="instances" id="instance<?=$instance_id;?>" <?=$checked?>> <b><?=htmlspecialchars((string)($instance_name ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></b></label></td>
 						</tr>
 						<?
 							$bgcolor = "#EEFFEE";
@@ -1349,7 +1351,7 @@
 	</div>
 
 	<div class="ui top attached tabular menu large">
-		<a class="item active" data-tab="first">Users in the <?=$_SESSION['instancename']?> Instance &nbsp;<span id="badge-first" class="ui label" style="display:none"></span></a>
+		<a class="item active" data-tab="first">Users in the <?=htmlspecialchars((string)($_SESSION['instancename'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?> Instance &nbsp;<span id="badge-first" class="ui label" style="display:none"></span></a>
 		<a class="item" data-tab="second">All Other Users &nbsp;<span id="badge-second" class="ui label" style="display:none"></span></a>
 		<a class="item" data-tab="third">Deleted Users &nbsp;<span id="badge-third" class="ui label" style="display:none"></span></a>
 		<a class="item" data-tab="fourth">Pending Signups <? if ($numverified > 0) { ?><span class="ui orange circular label" title="Verified signups waiting for approval"><?=$numverified?></span><? } ?> &nbsp;<span id="badge-fourth" class="ui label" style="display:none"></span></a>

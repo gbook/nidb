@@ -63,6 +63,13 @@
 	function Viewmriqc($projectid) {
 		$projectid = (int)$projectid;
 
+		/* requires View Data on the project (N95). GetPerm() treats project 0 as 'any project', so check that first */
+		$perms = GetCurrentUserProjectPermissions(array($projectid));
+		if (($projectid < 1) || !GetPerm($perms, 'viewdata', $projectid)) {
+			Error("You do not have permission to view this project's data");
+			return;
+		}
+
 		$rowdata = array();
 		$alldata = array();
 		$vals = array(); /* non-blank values of each metric, for its min/max color scale */
@@ -150,30 +157,40 @@
 						$subjectRowID = $metrics['subjectid'] ?? '';
 						$studyRowID = $metrics['studyid'] ?? '';
 						
-						$rowstr = "{ subjectid: \"$subjectRowID\", studyid: \"$studyRowID\", uid: \"$uid\", studynum: \"$studynum\", seriesnum: \"$seriesnum\", seriesdesc: \"$seriesdesc\"";
-						foreach ($resultNames as $metric) {
+						$gridrow = array('subjectid' => (int)$subjectRowID, 'studyid' => (int)$studyRowID, 'uid' => (string)$uid, 'studynum' => (string)$studynum, 'seriesnum' => (string)$seriesnum, 'seriesdesc' => (string)$seriesdesc);
+						foreach (array_values($resultNames) as $i => $metric) {
 							/* a series doesn't necessarily have every metric */
 							$value = $metrics[$metric] ?? null;
-							
-							if ((!is_null($value)) && ($value != ""))
+							if (is_numeric($value) && is_finite((float)$value)) {
+								$value = (float)$value;
 								$vals[$metric][] = $value;
-
-							if (is_numeric($value)) { $value = number_format($value, 3, '.', ''); } else { $value = "null"; }
-							$metric = str_replace("-", "_", $metric);
-							$rowstr .= ", $metric: $value";
-							//$rowstr .= ", $metric: \"$value\"";
+								$gridrow["metric$i"] = round($value, 3);
+							}
+							else {
+								$gridrow["metric$i"] = null;
+							}
 						}
-						$rowstr .= " }";
-						$rowdata[] = $rowstr;
+						$rowdata[] = $gridrow;
 					}
 				}
 			}
 			
-			$data = "";
-			if (count($rowdata) > 0)
-				$data = implode(",\n", $rowdata);
-			
-			//PrintVariable($vals);
+			/* one column per metric. The field is a plain key because a metric name can contain characters
+			   that ag-grid treats as a nested path */
+			$metriccols = array();
+			foreach (array_values($resultNames) as $i => $metric) {
+				/* a metric with no values at all has no range (min/max of an empty array is fatal in PHP 8) */
+				$metricvals = $vals[$metric] ?? array();
+				$metriccols[] = array(
+					'field' => "metric$i",
+					'name' => (string)$metric,
+					'min' => (count($metricvals) > 0) ? min($metricvals) : 0,
+					'max' => (count($metricvals) > 0) ? max($metricvals) : 0
+				);
+			}
+
+			/* series descriptions come from DICOM headers, so they are encoded to be safe inside <script> (N95) */
+			$jsonflags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE;
 			
 			?>
 			<!-- Include the JS for AG Grid -->
@@ -214,14 +231,30 @@
 			
 				let gridApi;
 
-				// Function to demonstrate calling grid's API
-				function deselect(){
-					gridOptions.api.deselectAll()
-				}
-				
 				function onBtnExport() {
-					gridOptions.api.exportDataAsCsv( {allColumns: false} );
+					gridApi.exportDataAsCsv( {allColumns: false} );
 				}			
+
+				/* a link as an element, so the text is never parsed as HTML */
+				function CellLink(url, text) {
+					const a = document.createElement("a");
+					a.href = url;
+					a.textContent = text;
+					return a;
+				}
+
+				const rowData = <?=json_encode($rowdata, $jsonflags)?>;
+				const metricColumns = <?=json_encode($metriccols, $jsonflags)?>;
+
+				/* color of a metric value: green at the metric's min, yellow in the middle, red at its max */
+				function MetricCellStyle(value, min, max) {
+					if ((value === '') || (value === null) || (value === undefined))
+						return { backgroundColor: 'rgb(255, 255, 255)' };
+					const weight = (max > min) ? (value - min)/(max - min) : 0;
+					const red = (weight < 0.5) ? 102 + (255 - 102)*(weight/0.5) : 255;
+					const green = (weight < 0.5) ? 255 : 255 - (255 - 102)*((weight - 0.5)/0.5);
+					return { backgroundColor: 'rgb(' + Math.round(red) + ', ' + Math.round(green) + ', 102)' };
+				}
 
 				// Grid Options are properties passed to the grid
 				const gridOptions = {
@@ -238,7 +271,7 @@
 							pinned: 'left',
 							width: 150,
 							cellRenderer: function(params) {
-								return '<a href="subjects.php?id=' + params.data.subjectid + '">' + params.value + '</a>'
+								return CellLink("subjects.php?id=" + encodeURIComponent(params.data.subjectid), params.value);
 							}
 						},
 						{
@@ -246,67 +279,24 @@
 							field: "studynum",
 							editable: false,
 							cellRenderer: function(params) {
-								return '<a href="studies.php?id=' + params.data.studyid + '">' + params.value + '</a>'
+								return CellLink("studies.php?id=" + encodeURIComponent(params.data.studyid), params.value);
 							}
 						},
 						{ headerName: "Series", field: "seriesnum", editable: false },
 						{ headerName: "SeriesDesc", field: "seriesdesc", editable: false },
-						<?
-							foreach ($resultNames as $metric) {
-								/* a metric with no values at all has no range (min/max of an empty array is fatal in PHP 8) */
-								$metricvals = $vals[$metric] ?? array();
-								$min = (count($metricvals) > 0) ? min($metricvals) : 0;
-								$max = (count($metricvals) > 0) ? max($metricvals) : 0;
-								echo "{
-									headerName: \"$metric\",
-									field: \"$metric\",
-									editable: false,
-									type: 'rightAligned',
-									cellStyle: function(params) {
-										/* weight is 0 when min (green); weight is 1 when max (red) */
-										let weight = (params.value - $min)/($max - $min);
-
-										/* start at Green, end at Yellow */
-										let startRed = 102.0;
-										let startGreen = 255.0;
-										let startBlue = 102.0;
-										
-										let endRed = 255.0;
-										let endGreen = 255.0;
-										let endBlue = 102.0;
-										
-										let scaledWeight = 1.0 - ((weight - 0.0)/(0.5 - 0.0));
-										
-										/* start at Yellow, end at Red */
-										if (weight >= 0.5) {
-											startRed = 255.0;
-											startGreen = 255.0;
-											startBlue = 102.0;
-											
-											endRed = 255.0;
-											endGreen = 102.0;
-											endBlue = 102.0;
-											
-											scaledWeight = 1.0 - ((weight - 0.5)/(1.0 - 0.5));
-										}
-
-										let colorRed = (scaledWeight)*startRed + (1.0 - scaledWeight)*endRed;
-										let colorGreen = (scaledWeight)*startGreen + (1.0 - scaledWeight)*endGreen;
-										let colorBlue = (scaledWeight)*startBlue + (1.0 - scaledWeight)*endBlue;
-
-										if ((params.value == '') || (params.value == null)) {
-											return { backgroundColor: `rgb(255, 255, 255)` };
-										}
-										else {
-											return { backgroundColor: `rgb(\${colorRed}, \${colorGreen}, \${colorBlue})` };
-										}
-									}
-								},";
-							}
-						?>
+						...metricColumns.map(function(col) {
+							return {
+								headerName: col.name,
+								field: col.field,
+								editable: false,
+								type: 'rightAligned',
+								valueFormatter: function(params) { return (params.value == null) ? '' : Number(params.value).toFixed(3); },
+								cellStyle: function(params) { return MetricCellStyle(params.value, col.min, col.max); }
+							};
+						})
 					],
 
-					rowData: [ <?=$data?> ],
+					rowData: rowData,
 					
 					// default col def properties get applied to all columns
 					defaultColDef: {sortable: true, filter: true, resizable: true, cellStyle: {fontSize: '12px'}},
@@ -349,7 +339,6 @@
 
 				/* condense the spacing */
 				document.documentElement.style.setProperty("--ag-spacing", `2.0px`);
-				document.getElementById("spacing").innerText = "2.0";
 				
 			</script>
 			<?

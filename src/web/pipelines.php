@@ -132,6 +132,20 @@
 	$returnpage = GetVariable("returnpage");
 	$returntab = GetVariable("returntab");
 	
+	/* Permissions (decision 2026-11-12, N66): pipelines are readable by everyone with the PIPELINE
+	   permission, but only the owner or an admin/siteadmin may change one. 'add' makes a new pipeline,
+	   and 'copy' and the exports only read the existing one, so they stay open (decision 2026-12-23) */
+	$manageactions = array("updatepipelineoptions", "update", "changeowner", "delete", "reset", "resetanalyses", "disable", "enable", "disabledebug", "enabledebug");
+	if (in_array($action, $manageactions, true) && !CanManagePipeline($id)) {
+		ob_start();
+		Error("Only the pipeline owner or an admin can change this pipeline. Nothing was changed");
+		$_SESSION['flash'] = ob_get_clean();
+		if (($id < 1) || ($returnpage == "home"))
+			RedirectTo("pipelines.php");
+		else
+			RedirectTo(PipelineEditURL($id, $returntab));
+	}
+
 	/* determine action */
 	switch ($action) {
 		case 'editpipeline':
@@ -400,8 +414,8 @@
 	function UpdatePipelineOptions($id, $commandlist, $supplementcommandlist, $steporder, $dd_enabled, $dd_order, $dd_protocol, $dd_modality, $dd_datalevel, $dd_studyassoc, $dd_dataformat, $dd_imagetype, $dd_gzip, $dd_location, $dd_seriescriteria, $dd_numboldreps, $dd_behformat, $dd_behdir, $dd_useseriesdirs, $dd_optional, $dd_isprimary, $dd_preserveseries, $dd_usephasedir, $dd_behonly, $pipelineresultsscript, $pipelinescriptcomment, $completefiles, $deplevel, $depdir, $deplinktype, $groupid, $projectid, $dependency, $groupbysubject, $outputbids, $bidsoutputdir) {
 		
 		if (!ValidID($id,'Pipeline ID - C')) { return; }
-		if (!CanEditPipeline($id)) {
-			Error("You do not have permission to edit this pipeline. Only the pipeline owner or a site admin can make changes.");
+		if (!CanManagePipeline($id)) {
+			Error("You do not have permission to edit this pipeline. Only the pipeline owner or an admin can make changes.");
 			return;
 		}
 
@@ -1024,12 +1038,38 @@
 	function ChangeOwner($id, $newuserid) {
 		if (!ValidID($id,'Pipeline ID - D')) { return; }
 		if (!ValidID($newuserid,'New userID')) { return; }
-		
+		$id = (int)$id;
+		$newuserid = (int)$newuserid;
+
+		/* the new owner must be able to use pipelines */
+		$sqlstring = "select user_id from users where user_id = ? and " . PipelineOwnerSQL();
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $newuserid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$newuserid]);
+		mysqli_stmt_close($stmt);
+		if (!$result || (mysqli_num_rows($result) < 1)) {
+			Error("Owner not changed. The new owner must have an enabled account with access to pipelines");
+			return;
+		}
+
 		/* update owner id */
-		$sqlstring = "update pipelines set pipeline_admin = $newuserid where pipeline_id = $id";
-		$result = MySQLiQuery($sqlstring,__FILE__,__LINE__);
+		$sqlstring = "update pipelines set pipeline_admin = ? where pipeline_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ii', $newuserid, $id);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$newuserid, $id]);
+		mysqli_stmt_close($stmt);
 		
 		?><div align="center"><span class="message">Owner of pipeline [<?=$id?>] updated</span></div><?
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- PipelineOwnerSQL ------------------- */
+	/* -------------------------------------------- */
+	/* SQL condition on the users table for accounts that may own a pipeline: enabled, not deleted, and
+	   with the PIPELINE permission or admin/siteadmin (who bypass it). No user input */
+	function PipelineOwnerSQL() {
+		return "user_enabled = 1 and (user_deleted is null or user_deleted = 0) and (user_isadmin = 1 or user_issiteadmin = 1 or find_in_set('PIPELINE', user_permissions) > 0)";
 	}
 
 
@@ -1466,12 +1506,8 @@
 			if ($submithost == "") { $submithost = $GLOBALS['cfg']['clustersubmithost']; }
 			if ($clustertype == "") { $clustertype = "sge"; }
 			
-			if ((strtolower($owner) == strtolower($GLOBALS['username'])) || ($GLOBALS['issiteadmin'])) {
-				$readonly = false;
-			}
-			else {
-				$readonly = true;
-			}
+			/* same rule as the mutating actions: owner or admin/siteadmin */
+			$readonly = !CanManagePipeline($id);
 			
 			$formaction = "update";
 			$formtitle = "$title";
@@ -3282,6 +3318,7 @@
 		
 		<div class="ui centered cards">
 		
+			<? if (!$readonly) { ?>
 			<div class="raised card">
 				<div class="content">
 					<div class="header">
@@ -3294,6 +3331,7 @@
 				</div>
 				<? PostActionButton("pipelines.php", array('action' => 'resetanalyses', 'id' => (int)$id, 'returntab' => 'operations'), 'Reset', 'ui primary button', 'Are you sure you want to reset the analyses for this pipeline?'); ?>
 			</div>
+			<? } ?>
 			
 			<div class="raised card">
 				<div class="content">
@@ -3328,7 +3366,7 @@
 							<select class="ui selection dropdown" name="newuserid" id="newuserid" required>
 							<option value="">(Select new owner)</option>
 							<?
-								$sqlstring="select * from users where user_enabled = 1 order by username";
+								$sqlstring = "select user_id, username, user_fullname from users where " . PipelineOwnerSQL() . " order by username";
 								$result = MySQLiQuery($sqlstring,__FILE__,__LINE__);
 								while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
 									$userid = $row['user_id'];
@@ -3461,6 +3499,7 @@
 			</div>-->
 		</div>
 		
+		<? if (!$readonly) { ?>
 		<div class="ui centered cards">
 		
 			<div class="red raised card">
@@ -3477,6 +3516,7 @@
 			</div>
 			
 		</div>
+		<? } ?>
 		</div>
 		
 		<!-- ---------- checks tab ---------- -->
@@ -4491,7 +4531,13 @@
 			<td valign="top"><?=htmlspecialchars($info['creatorusername'] ?? '')?></td>
 			<td valign="top" align="left" style="background-color: <?=$bgcolor?>; <? if (!$info['isenabled']) echo "color: gray"; ?>">
 				<?
-					if ($info['isenabled']) {
+					/* owner or admin/siteadmin, as CanManagePipeline(), without a query per row */
+					$canmanage = (IsAdminUser() || (((int)$GLOBALS['userid'] > 0) && ((int)$info['adminid'] == (int)$GLOBALS['userid'])));
+					if (!$canmanage) {
+						if ($info['isenabled']) { ?><i class="green toggle on icon" title="Enabled"></i><? }
+						else { ?><i class="red toggle off icon" title="Disabled"></i><? }
+					}
+					elseif ($info['isenabled']) {
 						PostActionButton("pipelines.php", array('action' => 'disable', 'returnpage' => 'home', 'id' => (int)$info['id']), '<i class="green toggle on icon"></i>', '', '', 'Enabled. Click to disable');
 					}
 					else {
@@ -4499,7 +4545,7 @@
 					}
 				?>
 				<span class="htmltip" title="<b>Last message:</b> <?=HtmlTipEscape($info['message'] ?? '')?><br><b>Last check:</b> <?=HtmlTipEscape($info['lastcheck'] ?? '')?>">
-				<? if ($info['status'] == 'running') { ?><b>Running</b> &nbsp; <? PostActionButton("pipelines.php", array('action' => 'reset', 'id' => (int)$info['id']), 'reset', 'ui orange basic small button'); ?><? } else { echo htmlspecialchars($dispstatus ?? ''); }  ?>
+				<? if ($info['status'] == 'running') { ?><b>Running</b> &nbsp; <? if ($canmanage) { PostActionButton("pipelines.php", array('action' => 'reset', 'returnpage' => 'home', 'id' => (int)$info['id']), 'reset', 'ui orange basic small button'); } ?><? } else { echo htmlspecialchars($dispstatus ?? ''); }  ?>
 				</span>
 			</td>
 		</tr>

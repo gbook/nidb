@@ -445,6 +445,7 @@ DEPRECATED_WEB_FILES=(
     "scripts/securimage/example_form.php"
     "scripts/securimage/example_form.ajax.php"
     "xygraph.php"
+    "longqc.php"
 )
 for f in "${DEPRECATED_WEB_FILES[@]}"; do
     rm -f "/var/www/html/$f"

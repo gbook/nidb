@@ -73,6 +73,17 @@
 
 		$userid = (int)($_SESSION['userid'] ?? 0);
 		$validlogin = (($_SESSION['validlogin'] ?? '') == "true");
+		/* these pages skip the login check in includes_php.php, so check here that the account is still active (N92) */
+		if ($validlogin && ($userid > 0)) {
+			$sqlstring = "select user_id, password, user_enabled, user_deleted from users where user_id = ?";
+			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'i', $userid);
+			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$userid]);
+			$row = ($result) ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+			mysqli_stmt_close($stmt);
+			if (SessionAccountError($row) != "")
+				$validlogin = false;
+		}
 		if (session_status() === PHP_SESSION_ACTIVE)
 			session_write_close();
 

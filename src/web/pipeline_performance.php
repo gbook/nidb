@@ -270,7 +270,7 @@
 									$hostname = $row['hostname'];
 									?>
 									<tr>
-										<td><?=$hostname?></td>
+										<td><?=htmlspecialchars((string)($hostname ?? ''), ENT_QUOTES | ENT_SUBSTITUTE)?></td>
 										<td><?=$cpuhrs?></td>
 										<td class="right aligned"><?=$count?></td>
 									</tr>

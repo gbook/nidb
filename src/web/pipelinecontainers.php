@@ -420,8 +420,8 @@
 	function CreateContainer($id, $referenceanalysisid, $runvalidation) {
 		if (!ValidID($id,'Pipeline ID')) { return; }
 
-		if (!CanEditPipeline($id)) {
-			Error("Only the pipeline owner or a site admin can create a container");
+		if (!CanManagePipeline($id)) {
+			Error("Only the pipeline owner or an admin can create a container");
 			return;
 		}
 
@@ -485,8 +485,8 @@
 		if (!ValidID($id,'Pipeline ID')) { return; }
 		if (!ValidID($containerid,'Container ID')) { return; }
 
-		if (!CanEditPipeline($id)) {
-			Error("Only the pipeline owner or a site admin can cancel a container build");
+		if (!CanManagePipeline($id)) {
+			Error("Only the pipeline owner or an admin can cancel a container build");
 			return;
 		}
 
@@ -747,8 +747,8 @@
 		$segments = ($launcher && $hasdir) ? ReadTabFile("$builddir/segments.txt", 4) : array();
 		$extpaths = ($launcher && $hasdir) ? ReadTabFile("$builddir/externalpaths.txt", 3) : array();
 
-		/* an unfinished build can be canceled by the pipeline owner or a site admin */
-		$cancancel = in_array($c['build_status'], array('submitted','started','building')) && CanEditPipeline($id);
+		/* an unfinished build can be canceled by the pipeline owner or an admin */
+		$cancancel = in_array($c['build_status'], array('submitted','started','building')) && CanManagePipeline($id);
 		$pendingcancel = $cancancel ? PendingCancelRequest($containerid) : null;
 
 		/* the cluster job ID, written by the module when it submitted the job */
@@ -1221,7 +1221,7 @@
 		}
 		$version = (int)$p['pipeline_version'];
 		$pipelinename = $p['pipeline_name'];
-		$canedit = CanEditPipeline($id);
+		$canedit = CanManagePipeline($id);
 
 		$steps = GetMainSteps($id, $version);
 		$pitfalls = GetContainerPitfalls($id, $p, $steps);
@@ -1456,7 +1456,7 @@ apptainer inspect <?=htmlspecialchars($siffile)?>     # labels: pipeline name, v
 			</table>
 
 			<? if (!$canedit) { ?>
-				<div class="ui message">Only the pipeline owner or a site admin can create a container</div>
+				<div class="ui message">Only the pipeline owner or an admin can create a container</div>
 			<? } elseif ($numblocking > 0) { ?>
 				<div class="ui negative message">Fix the <?=$numblocking?> problem(s) marked <i class="red times circle icon"></i> before creating a container</div>
 				<button class="ui disabled primary button"><i class="box icon"></i> Create</button>

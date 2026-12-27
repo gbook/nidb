@@ -86,7 +86,7 @@ void remoteNiDBConnection::PrintConnectionInfo() {
 
 	output += QString("   server: [%1]\n").arg(server);
 	output += QString("   username: [%1]\n").arg(username);
-	output += QString("   password: [%1]\n").arg(password);
+	output += QString("   password: [%1]\n").arg(password == "" ? "not set" : "set, not shown"); /* the hash works as a password, so never log it */
 	output += QString("   instanceid: [%1]\n").arg(instanceid);
 	output += QString("   projectid: [%1]\n").arg(projectid);
 	output += QString("   siteid: [%1]\n").arg(siteid);

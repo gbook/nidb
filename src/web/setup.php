@@ -889,7 +889,7 @@
 						<ul>
 							<?
 								foreach ($errors as $err) {
-									echo "<li>$err\n";
+									echo "<li>" . htmlspecialchars((string)$err, ENT_QUOTES | ENT_SUBSTITUTE) . "\n";
 								}
 							?>
 						</ul>

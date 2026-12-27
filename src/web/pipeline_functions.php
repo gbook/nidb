@@ -169,6 +169,7 @@
 	function DisplayPipelineStatus($pipelinename, $pipelinedesc, $isenabled, $isdebug, $id, $returnpage, $pipeline_status, $pipeline_statusmessage, $pipeline_laststart, $pipeline_lastfinish, $pipeline_lastcheck) {
 		if (!ValidID($id,'Pipeline ID - M')) { return; }
 		$id = (int)$id;
+		$canmanage = CanManagePipeline($id); /* only the owner or an admin/siteadmin gets the controls (N66) */
 
 		/* every caller passes raw DB values; escape them here so all callers are covered (N91) */
 		$pipelinename = htmlspecialchars((string)($pipelinename ?? ''));
@@ -193,14 +194,18 @@
 							</h1>
 						</td>
 						<td align="right">
-							<? if ($isenabled) { ?>
+							<? if (!$canmanage) { ?>
+								<?=($isenabled ? 'Enabled' : 'Disabled')?> <i class="big <?=($isenabled ? 'green' : 'grey flipped')?> toggle on icon" title="Only the pipeline owner or an admin can change this"></i>
+							<? } elseif ($isenabled) { ?>
 								Enable <? PostActionButton("$returnpage.php", array('action' => 'disable', 'returnpage' => $returnpage, 'id' => (int)$id), '<i class="big green toggle on icon"></i>', '', '', 'Pipeline enabled, click to disable'); ?>
 							<? } else { ?>
 								<i class="question circle icon" title="Why is my pipeline disabled? Pipelines are automatically disabled if they have not successfully run a study in the last 60 days."></i>
 								Enable <? PostActionButton("$returnpage.php", array('action' => 'enable', 'returnpage' => $returnpage, 'id' => (int)$id), '<i class="big grey flipped toggle on icon"></i>', '', '', 'Pipeline disabled, click to enable'); ?>
 							<? } ?>
 							<br>
-							<? if ($isdebug) { ?>
+							<? if (!$canmanage) { ?>
+								Debug <?=($isdebug ? 'on' : 'off')?> <i class="big <?=($isdebug ? 'green' : 'grey flipped')?> toggle on icon" title="Only the pipeline owner or an admin can change this"></i>
+							<? } elseif ($isdebug) { ?>
 								Debug <? PostActionButton("$returnpage.php", array('action' => 'disabledebug', 'returnpage' => $returnpage, 'id' => (int)$id), '<i class="big green toggle on icon"></i>', '', '', 'Pipeline in debug mode, click to return to normal mode'); ?>
 							<? } else { ?>
 								Debug <? PostActionButton("$returnpage.php", array('action' => 'enabledebug', 'returnpage' => $returnpage, 'id' => (int)$id), '<i class="big grey flipped toggle on icon"></i>', '', '', 'Pipeline in normal mode, click to enter debug mode'); ?>
@@ -222,7 +227,7 @@
 						<div class="title">Running</div>
 						<div class="description">Checked in <?=$pipeline_lastcheck?></div>
 						<?=$pipeline_statusmessage?>
-						<? PostActionButton("pipelines.php", array('action' => 'reset', 'id' => (int)$id), 'reset', 'ui orange basic small button'); ?>
+						<? if ($canmanage) { PostActionButton("pipelines.php", array('action' => 'reset', 'id' => (int)$id), 'reset', 'ui orange basic small button'); } ?>
 					</div>
 				</div>
 				<div class="disabled step" style="padding: 5px">
@@ -262,26 +267,5 @@
 		</div>
 		<br>
 		<?
-	}
-
-
-	/* -------------------------------------------- */
-	/* ------- CanEditPipeline -------------------- */
-	/* -------------------------------------------- */
-	/* returns true if the current user owns the pipeline or is a site admin. Mirrors the $readonly check in DisplayPipelineForm() */
-	function CanEditPipeline($id) {
-		if ($GLOBALS['issiteadmin']) { return true; }
-
-		$id = (int)$id;
-		$sqlstring = "select b.username from pipelines a left join users b on a.pipeline_admin = b.user_id where a.pipeline_id = ?";
-		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 'i', $id);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
-		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
-		mysqli_stmt_close($stmt);
-		if (!$row) { return false; }
-
-		$owner = $row['username'] ?? '';
-		return (($owner != '') && (strtolower($owner) == strtolower($GLOBALS['username'])));
 	}
 ?>

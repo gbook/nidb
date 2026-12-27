@@ -23,6 +23,7 @@
 #include "moduleExport.h"
 #include <QSqlQuery>
 #include <QJsonObject>
+#include <QTemporaryFile>
 #include "DicomSender.h"
 
 
@@ -1713,7 +1714,7 @@ bool moduleExport::ExportToRemoteNiDB(int exportid, remoteNiDBConnection &conn, 
     QStringList msgs;
 
     /* check to see if the remote server is reachable ... */
-    QString systemstring = "curl -sSf " + conn.server;
+    QString systemstring = "curl -sSf --url " + ShellQuote(conn.server.trimmed());
     msgs << "Running [" + systemstring + "]";
     QString serverResponse = SystemCommand(systemstring, false);
     if ((serverResponse == "") || (serverResponse.contains("Could not resolve host",Qt::CaseInsensitive))) {
@@ -1811,8 +1812,8 @@ bool moduleExport::ExportToRemoteNiDB(int exportid, remoteNiDBConnection &conn, 
                             QString tmpzip = n->cfg["tmpdir"] + "/" + GenerateRandomString(12) + ".tar.gz";
                             QString tmpzipdir = n->cfg["tmpdir"] + "/" + GenerateRandomString(12);
                             m = "";
-                            if (!MakePath(tmpdir, m)) { msgs << "ERROR in creating tmpdir [" + tmpdir + "]"; continue; }
-                            if (!MakePath(tmpzipdir + "/beh", m)) { msgs << "ERROR in creating tmpzipdir/beh [" + tmpzipdir + "/beh]"; continue; }
+                            if (!MakePath(tmpdir, m)) { msgs << "ERROR in creating tmpdir [" + tmpdir + "]"; numfails++; continue; }
+                            if (!MakePath(tmpzipdir + "/beh", m)) { msgs << "ERROR in creating tmpzipdir/beh [" + tmpzipdir + "/beh]"; numfails++; continue; }
 
                             /* copy all the files from the data directory into a tmp directory */
                             if (datatype == "dicom") {
@@ -1835,8 +1836,6 @@ bool moduleExport::ExportToRemoteNiDB(int exportid, remoteNiDBConnection &conn, 
                             /* get the list of beh files */
                             QStringList behfiles;
 
-                            /* build the cURL string to send the actual data */
-                            systemstring = QString("curl -gs -F 'action=UploadDICOM' -F 'u=%1' -F 'p=%2' -F 'transactionid=%3' -F 'instanceid=%4' -F 'projectid=%5' -F 'siteid=%6' -F 'dataformat=%7' -F 'modality=%8' -F 'seriesnotes=%9' -F 'altuids=%10' -F 'seriesnum=%11' ").arg(conn.username).arg(conn.password).arg(transactionid).arg(conn.instanceid).arg(conn.projectid).arg(conn.siteid).arg(datatype).arg(modality).arg(seriesnotes).arg(altuids).arg(seriesnum);
                             foreach (QString f, dcmfiles) {
                                 QString systemstringA = QString("cp -v '%1' %2/").arg(f).arg(tmpzipdir);
                                 QString output = SystemCommand(systemstringA);
@@ -1866,49 +1865,50 @@ bool moduleExport::ExportToRemoteNiDB(int exportid, remoteNiDBConnection &conn, 
                             /* get file MD5 before sending */
                             QString zipmd5 = GetFileChecksum(tmpzip, QCryptographicHash::Md5).toHex();
 
-                            systemstring += "-F 'files[]=@" + tmpzip + "' ";
-                            systemstring += conn.server + "/api.php";
-                            QString results = SystemCommand(systemstring, false);
-                            n->Log("Ran [" + systemstring + "] output (" + results + ")");
+                            /* send the data */
+                            QList<QPair<QString, QString>> fields;
+                            fields << qMakePair(QString("transactionid"), QString::number(transactionid));
+                            fields << qMakePair(QString("instanceid"), QString::number(conn.instanceid));
+                            fields << qMakePair(QString("projectid"), QString::number(conn.projectid));
+                            fields << qMakePair(QString("siteid"), QString::number(conn.siteid));
+                            fields << qMakePair(QString("dataformat"), datatype);
+                            fields << qMakePair(QString("modality"), modality);
+                            fields << qMakePair(QString("seriesnotes"), seriesnotes);
+                            fields << qMakePair(QString("altuids"), altuids);
+                            fields << qMakePair(QString("seriesnum"), QString::number(seriesnum));
+                            QString results = SendRemoteNiDBRequest(conn.server, conn.username, conn.password, "UploadDICOM", fields, tmpzip);
+                            n->Log(QString("Sent UploadDICOM request with file [%1] to [%2]. Response [%3]").arg(tmpzip, conn.server, results));
                             double elapsedtime = static_cast<double>(QDateTime::currentMSecsSinceEpoch()) - starttime + 0.0000001; // to avoid a divide by zero!
                             double MBps = zipsize/elapsedtime/1000.0;
                             QString speedmsg = QString("%1 bytes transferred in %2s - Speed: %3 MB/s").arg(zipsize).arg(elapsedtime*1000.0).arg(QString::number(MBps, 'g', 2));
                             n->Log(speedmsg);
                             msgs << speedmsg;
 
+                            /* the response is SUCCESS,<md5>. Every other outcome counts as a failed try, otherwise this
+                               loop would never end */
                             QStringList parts = results.split(",");
-                            if (parts.size() > 0) {
-                                if (parts[0].trimmed() == "SUCCESS") {
-                                    if (parts.size() > 1) {
-                                        /* a file was received by the remote NiDB server, now check the return md5 */
-                                        if (parts[1].trimmed().toUpper() == zipmd5.toUpper()) {
-                                            seriesstatus = "complete";
-                                            n->Log("Upload success: MD5 match");
-                                            msgs << "Successfully sent data to [" + conn.server + "]";
-                                            error = 0;
-                                        }
-                                    }
-                                    else {
-                                        seriesstatus = exportstatus = "error";
-                                        msgs << n->Log("Upload fail: SUCCESS, but no MD5 has returned");
-                                        error = 1;
-                                        numfails++;
-                                    }
-                                }
-                                else {
-                                    seriesstatus = exportstatus = "error";
-                                    msgs << n->Log("Upload fail: MD5 non-match");
-                                    error = 1;
-                                    numfails++;
-                                }
-                            }
-                            else {
-                                seriesstatus = exportstatus = "error";
+                            if (parts[0].trimmed() != "SUCCESS")
                                 msgs << n->Log("Upload fail: got message [" + results + "]");
-                                error = 1;
-                                numfails++;
+                            else if (parts.size() < 2)
+                                msgs << n->Log("Upload fail: SUCCESS, but no MD5 has returned");
+                            else if (parts[1].trimmed().toUpper() != zipmd5.toUpper())
+                                msgs << n->Log("Upload fail: MD5 non-match. Sent [" + zipmd5.toUpper() + "] received [" + parts[1].trimmed().toUpper() + "]");
+                            else {
+                                /* a file was received by the remote NiDB server, and the MD5 matches */
+                                error = 0;
+                                n->Log("Upload success: MD5 match");
+                                msgs << "Successfully sent data to [" + conn.server + "]";
                             }
+
+                            if (error == 1)
+                                numfails++;
                         }
+
+                        /* it's only an error if every try failed */
+                        if (error == 1)
+                            seriesstatus = exportstatus = "error";
+                        else
+                            seriesstatus = "complete";
                     }
                     else {
                         seriesstatus = exportstatus = "error";
@@ -2284,6 +2284,63 @@ bool moduleExport::WriteNDARSeries(QString file, QString imagefile, QString behf
 
 
 /* ---------------------------------------------------------- */
+/* --------- SendRemoteNiDBRequest -------------------------- */
+/* ---------------------------------------------------------- */
+/**
+ * @brief POST a request to the api.php page of a remote NiDB server
+ *
+ * The password hash is accepted by the remote server as a password, so it must not be in the command line (visible
+ * in ps), the log, or the export messages. Everything is passed to curl in a config file that only this user can
+ * read, which is deleted when this function returns. Do not log the contents of that file.
+ *
+ * @param server The remote NiDB server URL
+ * @param username The remote NiDB username
+ * @param password The remote NiDB password, as a SHA1 hash
+ * @param action The api.php action
+ * @param fields Additional form fields, as name/value pairs
+ * @param file Path of a file to send as `files[]`, or blank for none
+ * @return The response from the server, or a message starting with "ERROR" if the request could not be made
+ */
+QString moduleExport::SendRemoteNiDBRequest(QString server, QString username, QString password, QString action, QList<QPair<QString, QString>> fields, QString file) {
+
+    /* quote a value for a curl config file */
+    auto quote = [](QString v) {
+        v.replace("\\", "\\\\");
+        v.replace("\"", "\\\"");
+        v.replace("\n", "\\n");
+        v.replace("\r", "\\r");
+        v.replace("\t", "\\t");
+        return "\"" + v + "\"";
+    };
+
+    fields.prepend(qMakePair(QString("p"), password));
+    fields.prepend(qMakePair(QString("u"), username));
+    fields.prepend(qMakePair(QString("action"), action));
+
+    /* form-string sends the value as-is. (form gives a leading @ or < a special meaning) */
+    QString config;
+    config += "url = " + quote(server.trimmed() + "/api.php") + "\n";
+    config += "proto = " + quote("=http,https") + "\n";
+    for (int i=0; i<fields.size(); i++)
+        config += "form-string = " + quote(fields[i].first + "=" + fields[i].second) + "\n";
+    if (file != "")
+        config += "form = " + quote("files[]=@" + file) + "\n";
+
+    /* QTemporaryFile creates the file with 0600 permissions and deletes it when it goes out of scope */
+    QTemporaryFile configfile(n->cfg["tmpdir"] + "/nidb-curl-XXXXXX");
+    if (!configfile.open())
+        return "ERROR unable to create temporary file in [" + n->cfg["tmpdir"] + "]";
+    QByteArray bytes = config.toUtf8();
+    bool written = (configfile.write(bytes) == bytes.size()) && configfile.flush();
+    configfile.close();
+    if (!written)
+        return "ERROR unable to write temporary file in [" + n->cfg["tmpdir"] + "]";
+
+    return SystemCommand("curl -gs -K " + ShellQuote(configfile.fileName()), false);
+}
+
+
+/* ---------------------------------------------------------- */
 /* --------- StartRemoteNiDBTransaction --------------------- */
 /* ---------------------------------------------------------- */
 /**
@@ -2298,31 +2355,25 @@ int moduleExport::StartRemoteNiDBTransaction(QString remotenidbserver, QString r
 
     int ret = -1;
     QStringList msgs;
+    QList<QPair<QString, QString>> nofields;
 
-    /* build a cURL string to start the transaction */
-    QString systemstring = QString("curl -gs -F 'action=startTransaction' -F 'u=%1' -F 'p=%2' %3/api.php").arg(remotenidbusername).arg(remotenidbpassword).arg(remotenidbserver);
-    msgs << n->Log(QString("%1() Running [" + systemstring + "]").arg(__FUNCTION__));
-
-    QString str = SystemCommand(systemstring, false).simplified();
-    msgs << n->Log(QString("%1() Response [" + str + "]").arg(__FUNCTION__));
+    QString str = SendRemoteNiDBRequest(remotenidbserver, remotenidbusername, remotenidbpassword, "startTransaction", nofields, "").simplified();
+    msgs << n->Log(QString("%1() Sent startTransaction request to [%2]. Response [%3]").arg(QString(__FUNCTION__), remotenidbserver, str));
 
     if (str.contains("301 Moved")) {
         msgs << n->Log("Received response from server [" + str + "] attempting to connect to HTTPS instead");
 
         remotenidbserver.replace("http://", "https://");
-        systemstring = QString("curl -gs -F 'action=startTransaction' -F 'u=%1' -F 'p=%2' %3/api.php").arg(remotenidbusername).arg(remotenidbpassword).arg(remotenidbserver);
-        msgs << n->Log(QString("%1() Running [" + systemstring + "]").arg(__FUNCTION__));
-
-        str = SystemCommand(systemstring, false).simplified();
-        msgs << n->Log(QString("%1() Response [" + str + "]").arg(__FUNCTION__));
+        str = SendRemoteNiDBRequest(remotenidbserver, remotenidbusername, remotenidbpassword, "startTransaction", nofields, "").simplified();
+        msgs << n->Log(QString("%1() Sent startTransaction request to [%2]. Response [%3]").arg(QString(__FUNCTION__), remotenidbserver, str));
     }
 
     bool ok;
-    int t = str.toLong(&ok);
+    int t = str.toInt(&ok);
     if (ok)
         ret = t;
 
-    msgs << n->Log(QString("%1() Remote NiDB transactionID: [%2]").arg(__FUNCTION__).arg(t));
+    msgs << n->Log(QString("%1() Remote NiDB transactionID: [%2]").arg(__FUNCTION__).arg(ret));
     m = msgs.join("\n");
 
     return ret;
@@ -2343,24 +2394,18 @@ int moduleExport::StartRemoteNiDBTransaction(QString remotenidbserver, QString r
 void moduleExport::EndRemoteNiDBTransaction(int tid, QString remotenidbserver, QString remotenidbusername, QString remotenidbpassword, QString &m) {
 
     QStringList msgs;
+    QList<QPair<QString, QString>> fields;
+    fields << qMakePair(QString("transactionid"), QString::number(tid));
 
-    /* build a cURL string to end the transaction */
-    QString systemstring = QString ("curl -gs -F 'action=endTransaction' -F 'u=%1' -F 'p=%2' -F 'transactionid=%3' %4/api.php").arg(remotenidbusername).arg(remotenidbpassword).arg(tid).arg(remotenidbserver);
-    msgs << QString("%1() Running [" + systemstring + "]").arg(__FUNCTION__);
-
-    QString str = SystemCommand(systemstring);
-    msgs << QString("%1() Response [" + str + "]").arg(__FUNCTION__);
-    n->Log(str);
+    QString str = SendRemoteNiDBRequest(remotenidbserver, remotenidbusername, remotenidbpassword, "endTransaction", fields, "").simplified();
+    msgs << n->Log(QString("%1() Sent endTransaction request to [%2]. Response [%3]").arg(QString(__FUNCTION__), remotenidbserver, str));
 
     if (str.contains("301 Moved")) {
         msgs << n->Log("Received response from server [" + str + "] attempting to connect to HTTPS instead");
 
         remotenidbserver.replace("http://", "https://");
-        systemstring = QString("curl -gs -F 'action=endTransaction' -F 'u=%1' -F 'p=%2' -F 'transactionid=%3' %4/api.php").arg(remotenidbusername).arg(remotenidbpassword).arg(tid).arg(remotenidbserver);
-        msgs << n->Log(QString("%1() Running [" + systemstring + "]").arg(__FUNCTION__));
-
-        str = SystemCommand(systemstring, false).simplified();
-        msgs << n->Log(QString("%1() Response [" + str + "]").arg(__FUNCTION__));
+        str = SendRemoteNiDBRequest(remotenidbserver, remotenidbusername, remotenidbpassword, "endTransaction", fields, "").simplified();
+        msgs << n->Log(QString("%1() Sent endTransaction request to [%2]. Response [%3]").arg(QString(__FUNCTION__), remotenidbserver, str));
     }
 
     m = msgs.join("\n");

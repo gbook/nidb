@@ -58,6 +58,7 @@ public:
     bool WriteNDARHeader(QString headerfile, QString modality, QStringList &log);
     bool WriteNDARSeries(QString file, QString imagefile, QString behfile, QString behdesc, qint64 seriesid, QString modality, QString indir, QStringList &log);
 
+    QString SendRemoteNiDBRequest(QString server, QString username, QString password, QString action, QList<QPair<QString, QString>> fields, QString file);
     int StartRemoteNiDBTransaction(QString remotenidbserver, QString remotenidbusername, QString remotenidbpassword, QString &m);
     void EndRemoteNiDBTransaction(int tid, QString remotenidbserver, QString remotenidbusername, QString remotenidbpassword, QString &m);
 

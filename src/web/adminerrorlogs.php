@@ -29,7 +29,7 @@
 <html>
 	<head>
 		<link rel="icon" type="image/png" href="images/squirrel.png">
-		<title>NiDB - Manage Sites</title>
+		<title>NiDB - Error Logs</title>
 	</head>
 
 <body>
@@ -86,18 +86,18 @@
 						$message = $row['error_message'];
 				?>
 				<tr>
-					<td class="top aligned"><?=$date?></td>
-					<td class="top aligned"><?=$module?></td>
-					<td class="top aligned"><?=$type?></td>
-					<td class="top aligned"><?=$source?></td>
-					<td class="top aligned"><?=$hostname?></td>
+					<td class="top aligned"><?=htmlspecialchars($date ?? '', ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+					<td class="top aligned"><?=htmlspecialchars($module ?? '', ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+					<td class="top aligned"><?=htmlspecialchars($type ?? '', ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+					<td class="top aligned"><?=htmlspecialchars($source ?? '', ENT_QUOTES | ENT_SUBSTITUTE)?></td>
+					<td class="top aligned"><?=htmlspecialchars($hostname ?? '', ENT_QUOTES | ENT_SUBSTITUTE)?></td>
 					<td class="top aligned">
 						<div class="ui styled fluid accordion">
 							<div class="title">
 								<i class="dropdown icon"></i>Error text...
 							</div>
 							<div class="content">
-								<pre><?=$message?></pre>
+								<pre style="white-space: pre-wrap; overflow-wrap: anywhere"><?=htmlspecialchars($message ?? '', ENT_QUOTES | ENT_SUBSTITUTE)?></pre>
 							</div>
 						</div>
 					</td>

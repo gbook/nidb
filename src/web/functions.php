@@ -169,7 +169,7 @@
 	function Debug($F, $L, $msg) {
 		if (($GLOBALS['cfg']['debug'] ?? 0) == 1) {
 		?>
-		<tt style="color:#444; font-size:8pt"><b>[<?=$F?> @ line <?=$L?>]</b> <?=$msg?></tt><br>
+		<tt style="color:#444; font-size:8pt"><b>[<?=htmlspecialchars((string)$F)?> @ line <?=(int)$L?>]</b> <?=htmlspecialchars((string)$msg, ENT_QUOTES | ENT_SUBSTITUTE)?></tt><br>
 		<?
 		}
 	}
@@ -412,201 +412,167 @@
 	
 	
 	/* -------------------------------------------- */
-	/* ------- MySQLiQuery ------------------------ */
+	/* ------- SQL error handling ----------------- */
 	/* -------------------------------------------- */
-	function MySQLiQuery($sqlstring, $file, $line, $continue=true) {
+	/* A failed query always stops the page, on every PHP version (N38). PHP 8.1+ throws mysqli_sql_exception
+	   on any failed connect, prepare, or query by default; this makes older versions do the same. An open
+	   transaction is rolled back. The exception is setup.php, which calls mysqli_report(MYSQLI_REPORT_OFF)
+	   so a schema upgrade can collect the errors and carry on */
+	mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
-		$origsql = $sqlstring;
-		
-		Debug($file, $line,"Running MySQL Query [$sqlstring]");
-		$result = mysqli_query($GLOBALS['linki'], $sqlstring);
-		if ($result == false) {
-			$datetime = date('r');
-			$username = $GLOBALS['username'];
-			if ($GLOBALS['linki']) {
-				$body = "<b>Query failed on [$datetime]:</b> $file (line $line)<br>
-				<b>Error:</b> " . mysqli_error($GLOBALS['linki']) . "<br>
-				<b>SQL:</b> $sqlstring<br><b>Username:</b> $username<br>
-				<b>SESSION</b> <pre>" . print_r($_SESSION,true) . "</pre><br>
-				<b>SERVER</b> <pre>" . print_r($_SERVER,true) . "</pre><br>
-				<b>POST</b> <pre>" . print_r($_POST,true) . "</pre><br>
-				<b>GET</b> <pre>" . print_r($_GET,true) . "</pre>";
-				$errormsg = mysqli_error($GLOBALS['linki']);
-			}
-			else {
-				$body = "<b>Query failed on [$datetime]:</b> $file (line $line)<br>
-				<b>Error:</b> <span style='font-size: 18pt'>NOT CONNECTED TO DATABASE</span><br>
-				<b>SQL:</b> $sqlstring<br><b>Username:</b> $username<br>
-				<b>SESSION</b> <pre>" . print_r($_SESSION,true) . "</pre><br>
-				<b>SERVER</b> <pre>" . print_r($_SERVER,true) . "</pre><br>
-				<b>POST</b> <pre>" . print_r($_POST,true) . "</pre><br>
-				<b>GET</b> <pre>" . print_r($_GET,true) . "</pre>";
-			}
-			
-			if ($GLOBALS['cfg']['emailonerror']) {
-				$gm = SendEmail($GLOBALS['cfg']['adminemail'],"User encountered error in $file",$body, 0);
-			}
-			
-			$file = mysqli_real_escape_string($GLOBALS['linki'], $file);
-			$msg = mysqli_real_escape_string($GLOBALS['linki'], $body);
-			
-			$sqlstringA = "insert into error_log (error_hostname, error_type, error_source, error_module, error_date, error_message) values ('localhost', 'sql', 'web', '$file', now(), '$msg')";
-			$resultA = mysqli_query($GLOBALS['linki'], $sqlstringA);
-			
-			//if (($GLOBALS['cfg']['hideerrors']) && ($continue == false)) {
-			if ($continue == false) {
-				die("<div width='100%' style='border:1px solid red; background-color: #FFC; margin:10px; padding:10px; border-radius:5px; text-align: center'><b>Internal NiDB error.</b><br>The site administrator has been notified. Contact the administrator &lt;".$GLOBALS['cfg']['adminemail']."&gt; if you can provide additional information that may have led to the error<br><br><img src='images/topmen.png'></div>");
-			}
-			else {
-				?>
-				<div class="ui inverted yellow segment" style="padding:4px;">
-					<div class="ui segment">
-						<h1 class="ui header">
-							<i class="red exclamation circle icon"></i>
-							<div class="content">
-								SQL error
-								<div class="sub header">Contact your NiDB administrator</div>
-							</div>
-						</h1>
-						<div class="ui grid">
-							<div class="four wide right aligned column">
-								<h3 class="header">Query</h3>
-							</div>
-							<div class="twelve wide column"> <code><?=$file?></code> (line <tt><?=$line?></tt>)<br><br> <?=$origsql?></div>
-							
-							<div class="four wide right aligned column">
-								<h3 class="header">Datetime</h3>
-							</div>
-							<div class="twelve wide column"><?=$datetime?></div>
-							
-							<div class="four wide right aligned column">
-								<h3 class="header">Error</h3>
-							</div>
-							<div class="twelve wide column"><?=$errormsg?></div>
-							
-							<div class="four wide right aligned column">
-								<h3 class="header">Username</h3>
-							</div>
-							<div class="twelve wide column"><?=$username?></div>
+	/* catches what MySQLiQuery()/MySQLiBoundQuery() can't: a failed mysqli_prepare() or mysqli_connect().
+	   A page that has already set its own handler (api2.php) keeps it */
+	if (set_exception_handler('SQLExceptionHandler') !== null)
+		restore_exception_handler();
 
-							<div class="four wide right aligned column">
-								<h3 class="header">POST</h3>
-							</div>
-							<div class="twelve wide column" style="max-height: 400px; overflow: auto"><pre><? echo print_r($_POST, true)?></pre></div>
+	function SQLExceptionHandler($e) {
+		if (!($e instanceof mysqli_sql_exception))
+			throw $e; /* not a database error: PHP reports it as usual */
 
-							<div class="four wide right aligned column">
-								<h3 class="header">GET</h3>
-							</div>
-							<div class="twelve wide column" style="max-height: 400px; overflow: auto"><pre><? echo print_r($_GET, true)?></pre></div>
-
-							<div class="four wide right aligned column">
-								<h3 class="header">SESSION</h3>
-							</div>
-							<div class="twelve wide column" style="max-height: 400px; overflow: auto"><pre><? echo print_r($_SESSION, true)?></pre></div>
-
-							<div class="four wide right aligned column">
-								<h3 class="header">SERVER</h3>
-							</div>
-							<div class="twelve wide column" style="max-height: 400px; overflow: auto"><pre><? echo print_r($_SERVER, true)?></pre></div>
-						</div>
-					</div>
-				</div>
-				<?
+		/* the SQL is only in the trace, which PHP can be set to leave out */
+		$sqlstring = "(not available)";
+		foreach ($e->getTrace() as $t) {
+			if (in_array($t['function'] ?? '', array('mysqli_prepare', 'mysqli_query'), true) && is_string($t['args'][1] ?? null)) {
+				$sqlstring = $t['args'][1];
+				break;
 			}
-			$ret['error'] = 1;
-			$ret['errormsg'] = $errormsg;
-			$ret['sql'] = $origsql;
+		}
+		HandleSQLError($e->getFile(), $e->getLine(), $e->getMessage(), $sqlstring);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- HandleSQLError --------------------- */
+	/* -------------------------------------------- */
+	/* Records a failed query in the error_log table and the PHP log, emails it if [emailonerror] is set, and
+	   shows it. Never include $_POST, $_GET, $_SESSION, $_SERVER, or bound values here: they hold passwords,
+	   session IDs and PHI. The stored text is plain text; everything is escaped where it's displayed.
+	   Ends the page, unless $continue is set */
+	function HandleSQLError($file, $line, $error, $sqlstring, $continue=false) {
+		$linki = $GLOBALS['linki'] ?? null;
+		$connected = ($linki instanceof mysqli);
+
+		$details = array(
+			'Date' => date('r'),
+			'File' => "$file (line $line)",
+			'Error' => (string)$error,
+			'SQL' => trim((string)$sqlstring),
+			'Username' => (string)($GLOBALS['username'] ?? ''),
+			'Page' => ($_SERVER['REQUEST_METHOD'] ?? '') . ' ' . basename($_SERVER['SCRIPT_NAME'] ?? '')
+		);
+		$text = "";
+		$html = "";
+		foreach ($details as $label => $value) {
+			$text .= "$label: $value\n";
+			$html .= "<b>$label:</b> <span style=\"white-space: pre-wrap; overflow-wrap: anywhere\">" . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE) . "</span><br>\n";
+		}
+
+		error_log("NiDB SQL error in $file line $line: " . preg_replace('/\s+/', ' ', (string)$error));
+
+		/* undo a half-finished transaction first, otherwise the error_log row is lost with it */
+		if ($connected) {
+			try {
+				if (!$continue) mysqli_rollback($linki);
+				$stmt = mysqli_prepare($linki, "insert into error_log (error_hostname, error_type, error_source, error_module, error_date, error_message) values ('localhost', 'sql', 'web', ?, now(), ?)");
+				if ($stmt) {
+					$module = substr((string)$file, 0, 255);
+					mysqli_stmt_bind_param($stmt, 'ss', $module, $text);
+					mysqli_stmt_execute($stmt);
+					mysqli_stmt_close($stmt);
+				}
+			}
+			catch (Throwable $e) {
+				error_log("NiDB: unable to store the SQL error in error_log");
+			}
+		}
+
+		if (!empty($GLOBALS['cfg']['emailonerror'])) {
+			try { SendEmail($GLOBALS['cfg']['adminemail'], "User encountered error in " . basename((string)$file), $html, 0); }
+			catch (Throwable $e) { error_log("NiDB: unable to email the SQL error"); }
+		}
+
+		if (!$continue && !headers_sent())
+			http_response_code(500);
+
+		/* hide the details unless [hideerrors] is explicitly off. setup.php always shows them */
+		if (!$continue && !empty($GLOBALS['cfg']['hideerrors'] ?? 1)) {
+			?>
+			<div style="border:1px solid red; background-color: #FFC; margin:10px; padding:10px; border-radius:5px; text-align: center"><b>Internal NiDB error.</b><br>The error has been recorded. Contact the administrator &lt;<?=htmlspecialchars($GLOBALS['cfg']['adminemail'] ?? '', ENT_QUOTES)?>&gt; if you can provide additional information that may have led to the error<br><br><img src="images/topmen.png"></div>
+			<?
 		}
 		else {
-			$ret = $result;
+			?>
+			<div class="ui segment" style="border: 2px solid orange; text-align: left">
+				<h2>SQL error</h2>
+				<?=$html?>
+			</div>
+			<?
 		}
-		
-		return $ret;
+
+		if (!$continue)
+			exit(1);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SQLErrorsContinue ------------------ */
+	/* -------------------------------------------- */
+	/* true if the page has turned mysqli exceptions off (only setup.php does) and handles errors itself */
+	function SQLErrorsContinue() {
+		return ((new mysqli_driver())->report_mode == MYSQLI_REPORT_OFF);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- MySQLiQuery ------------------------ */
+	/* -------------------------------------------- */
+	/* Runs a query that has no user input. A failed query ends the page, see HandleSQLError(). If $continue
+	   is set, or in setup.php, it returns array('error' => 1, 'errormsg', 'sql') instead */
+	function MySQLiQuery($sqlstring, $file, $line, $continue=false) {
+		Debug($file, $line, "Running MySQL Query [$sqlstring]");
+
+		$errormsg = "";
+		try {
+			$result = mysqli_query($GLOBALS['linki'], $sqlstring);
+			if ($result === false) $errormsg = mysqli_error($GLOBALS['linki']);
+		}
+		catch (mysqli_sql_exception $e) {
+			$result = false;
+			$errormsg = $e->getMessage();
+		}
+
+		if ($result === false) {
+			HandleSQLError($file, $line, $errormsg, $sqlstring, ($continue || SQLErrorsContinue()));
+			return array('error' => 1, 'errormsg' => $errormsg, 'sql' => $sqlstring);
+		}
+		return $result;
 	}
 
 
 	/* -------------------------------------------- */
 	/* ------- MySQLiBoundQuery ------------------- */
 	/* -------------------------------------------- */
+	/* Runs a prepared statement. A failed query ends the page, see HandleSQLError(); in setup.php it returns
+	   null instead. $params is only used to show the values in debug mode; they are not logged */
 	function MySQLiBoundQuery($stmt,$file,$line,$sqlstring="",$params=[]) {
-		Debug($file, $line,"Running MySQL Query [$sqlstring]");
+		Debug($file, $line, "Running MySQL Query [" . DebugSQLBoundStatement($sqlstring, $params) . "]");
 
-		/* Diagnostic guard: a failed mysqli_prepare() returns false (an invalid statement). Detect it
-		   here and surface the connection's real error - e.g. "Unknown column", or a statement type
-		   that cannot be prepared on this MySQL/MariaDB version (SHOW ... fails on older MariaDB) -
-		   instead of a nondescript execute failure on a false handle. */
+		/* mysqli_prepare() returned false. Only possible with exceptions turned off (setup.php) */
 		if (!($stmt instanceof mysqli_stmt)) {
-			$datetime = date('r');
-			$username = $GLOBALS['username'] ?? '';
-			$prepareError = mysqli_error($GLOBALS['linki']);
-			Debug($file, $line, "mysqli_prepare() failed: [$prepareError] SQL: [$sqlstring]");
-			$body = "<b>Query preparation failed on [$datetime]:</b> $file (line $line)<br>
-			<b>Error:</b> " . htmlspecialchars($prepareError) . "<br>
-			<b>SQL:</b> " . htmlspecialchars($sqlstring) . "<br>
-			<b>Username:</b> $username<br>
-			<b>Note:</b> mysqli_prepare() returned an invalid statement. Common causes: a column or table that does not exist, or a statement type that cannot be prepared on this MySQL/MariaDB version (e.g. SHOW).";
-			//SendEmail($GLOBALS['cfg']['adminemail'],"User encountered error in $file",$body, 0);
-			if ($GLOBALS['cfg']['hideerrors']) {
-				die("<div width='100%' style='border:1px solid red; background-color: #FFC; margin:10px; padding:10px; border-radius:5px; text-align: center'><b>Internal NiDB error.</b><br>The site administrator has been notified. Contact the administrator &lt;".$GLOBALS['cfg']['adminemail']."&gt; if you can provide additional information that may have led to the error<br><br><img src='images/topmen.png'></div>");
-			}
-			else {
-				?>
-				<div style="border: 2px solid orange" width="100%">
-					<h2>SQL error occured</h2>
-					<?=$body?>
-				</div>
-				<?
-			}
+			HandleSQLError($file, $line, "Unable to prepare the query: " . mysqli_error($GLOBALS['linki']), $sqlstring, SQLErrorsContinue());
 			return null;
 		}
 
-		if (!mysqli_stmt_execute($stmt)) {
-			$datetime = date('r');
-			$username = $GLOBALS['username'];
-
-			/* substitute bound values into the query template for display only */
-			$debugSql = $sqlstring;
-			foreach ($params as $val) {
-				$pos = strpos($debugSql, '?');
-				if ($pos === false) break;
-				if (is_null($val)) {
-					$replacement = 'NULL';
-				} elseif (is_int($val) || is_float($val)) {
-					$replacement = (string)$val;
-				} else {
-					$str = (string)$val;
-					$replacement = strlen($str) > 200
-						? "'[" . strlen($str) . " bytes]'"
-						: "'" . addslashes($str) . "'";
-				}
-				$debugSql = substr_replace($debugSql, $replacement, $pos, 1);
-			}
-
-			$body = "<b>Query failed on [$datetime]:</b> $file (line $line)<br>
-			<b>Error:</b> " . mysqli_stmt_error($stmt) . "<br>
-			<b>SQL:</b> " . $debugSql . "<br>
-			<b>Username:</b> $username<br>
-			<b>SESSION</b> <pre>" . print_r($_SESSION,true) . "</pre><br>
-			<b>SERVER</b> <pre>" . print_r($_SERVER,true) . "</pre><br>
-			<b>POST</b> <pre>" . print_r($_POST,true) . "</pre><br>
-			<b>GET</b> <pre>" . print_r($_GET,true) . "</pre>";
-			//SendEmail($GLOBALS['cfg']['adminemail'],"User encountered error in $file",$body, 0);
-			
-			if ($GLOBALS['cfg']['hideerrors']) {
-				die("<div width='100%' style='border:1px solid red; background-color: #FFC; margin:10px; padding:10px; border-radius:5px; text-align: center'><b>Internal NiDB error.</b><br>The site administrator has been notified. Contact the administrator &lt;".$GLOBALS['cfg']['adminemail']."&gt; if you can provide additional information that may have led to the error<br><br><img src='images/topmen.png'></div>");
-			}
-			else {
-				?>
-				<div style="border: 2px solid orange" width="100%">
-					<h2>SQL error occured</h2>
-					<?=$body?>
-				</div>
-				<?
-			}
+		try {
+			if (mysqli_stmt_execute($stmt))
+				return mysqli_stmt_get_result($stmt);
+			$errormsg = mysqli_stmt_error($stmt);
 		}
-		else {
-			return mysqli_stmt_get_result($stmt);
+		catch (mysqli_sql_exception $e) {
+			$errormsg = $e->getMessage();
 		}
+		HandleSQLError($file, $line, $errormsg, $sqlstring, SQLErrorsContinue());
+		return null;
 	}
 
 
@@ -4348,6 +4314,75 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- PasswordStamp ---------------------- */
+	/* -------------------------------------------- */
+	/* a fingerprint of the account's stored password, kept in the session as 'pwstamp'. When the password
+	   changes, by any route, sessions holding the old fingerprint are ended (N92). $row is a users row with
+	   user_id and password */
+	function PasswordStamp($row) {
+		return hash('sha256', (int)$row['user_id'] . '|' . (string)($row['password'] ?? ''));
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- RefreshPasswordStamp --------------- */
+	/* -------------------------------------------- */
+	/* call after changing the password of $userid. If that is the logged-in user, this session stays
+	   logged in, and only their other sessions end */
+	function RefreshPasswordStamp($userid) {
+		$userid = (int)$userid;
+		if (($userid < 1) || ($userid != (int)($_SESSION['userid'] ?? 0))) return;
+		$sqlstring = "select user_id, password from users where user_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $userid);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$userid]);
+		$row = ($result) ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		mysqli_stmt_close($stmt);
+		if ($row) $_SESSION['pwstamp'] = PasswordStamp($row);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- SessionAccountError ---------------- */
+	/* -------------------------------------------- */
+	/* returns '' if the logged-in account may keep using this session, otherwise the reason it must end:
+	   the account no longer exists, was disabled or deleted, or its password was changed elsewhere (N92).
+	   $row is the user's users row (user_id, password, user_enabled, user_deleted), or null */
+	function SessionAccountError($row) {
+		if (!$row || ((int)($row['user_enabled'] ?? 0) != 1) || ((int)($row['user_deleted'] ?? 0) == 1))
+			return "This account is not active. Contact the NiDB administrator";
+
+		$stamp = PasswordStamp($row);
+		if (!isset($_SESSION['pwstamp']))
+			$_SESSION['pwstamp'] = $stamp; /* logged in before this check existed */
+		elseif (!hash_equals((string)$_SESSION['pwstamp'], $stamp))
+			return "The password for this account was changed. Log in again";
+
+		return "";
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- EndSession ------------------------- */
+	/* -------------------------------------------- */
+	/* log the user out and send them to the login page with a message */
+	function EndSession($message) {
+		$_SESSION = array();
+		if (session_status() === PHP_SESSION_ACTIVE)
+			session_destroy();
+		if (!headers_sent()) {
+			/* a fresh, empty session just to carry the message to login.php */
+			session_start();
+			session_regenerate_id(true);
+			$_SESSION['loginmessage'] = $message;
+			RedirectTo("login.php");
+		}
+		echo htmlspecialchars($message) . ". <a href=\"login.php\">Login</a>";
+		exit(0);
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- ShowFlashMessage (PRG) -------------------- */
 	/* -------------------------------------------- */
 	/* Render and clear any HTML message stashed in $_SESSION['flash'] by a mutating action
@@ -4667,7 +4702,7 @@
 							<td class="right aligned tt">hideerrors</td>
 							<td><input type="checkbox" name="hideerrors" value="1" <? if (!empty($GLOBALS['cfg']['hideerrors'])) { echo "checked"; } ?>></td>
 							<td></td>
-							<td>Hide a SQL error if it occurs. Emails are always sent. Always leave checked on production systems for security purposes!</td>
+							<td>Hide the details of a SQL error from users, and show a general message instead. Always leave checked on production systems for security purposes!</td>
 						</tr>
 						
 						<tr>
@@ -4829,7 +4864,7 @@
 							<td class="right aligned tt">emailonerror</td>
 							<td><input type="checkbox" name="emailonerror" value="1" <? if (!empty($GLOBALS['cfg']['emailonerror'])) { echo "checked"; } ?>></td>
 							<td></td>
-							<td>Send an email for SQL errors. Errors are always stored in the <code>error_log</code> table.</td>
+							<td>Send an email to the administrator for each SQL error. With or without this, errors are stored in the <code>error_log</code> table.</td>
 						</tr>
 						<tr>
 							<td colspan="4" class="active"><h3>Site options</h3></td>

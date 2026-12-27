@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost
--- Generation Time: Dec 16, 2026 at 04:36 PM
+-- Generation Time: Dec 27, 2026 at 08:46 PM
 -- Server version: 10.5.29-MariaDB
 -- PHP Version: 8.3.33
 
@@ -952,7 +952,7 @@ CREATE TABLE `enrollment` (
   `enroll_startdate` datetime DEFAULT NULL,
   `enroll_enddate` datetime DEFAULT NULL,
   `enroll_status` enum('consented','enrolled','completed','excluded','') NOT NULL DEFAULT '',
-  `irb_consent` blob DEFAULT NULL COMMENT 'scanned image of the IRB consent form',
+  `irb_consent` mediumblob DEFAULT NULL COMMENT 'scanned image of the IRB consent form',
   `lastupdate` timestamp NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=Aria DEFAULT CHARSET=utf8 COLLATE=utf8_general_ci ROW_FORMAT=DYNAMIC;
 

@@ -109,12 +109,21 @@
 	/* get info if they are an admin (wouldn't want to store this in a cookie... if they're logged in for 3 months, they may no longer be an admin during that time */
 	/* bound: usernames are email addresses, which may legally contain quotes (N51) */
 	$username = (string)($username ?? '');
-	$sqlstring = "select user_isadmin, user_issiteadmin, login_type, user_enablebeta, user_permissions, user_id from users where username = ?";
+	$sqlstring = "select user_isadmin, user_issiteadmin, login_type, user_enablebeta, user_permissions, user_id, password, user_enabled, user_deleted from users where username = ?";
 	$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 	mysqli_stmt_bind_param($stmt, 's', $username);
 	$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
 	$row = ($result) ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
 	mysqli_stmt_close($stmt);
+
+	/* a disabled or deleted account, or one whose password was changed elsewhere, is logged out at once (N92) */
+	if (empty($nologin)) {
+		$accounterror = SessionAccountError($row);
+		if ($accounterror != "")
+			EndSession($accounterror);
+	}
+	unset($row['password']);
+
 	$userid = $row['user_id'] ?? '';
 	$isadmin = $row['user_isadmin'] ?? 0;
 	$issiteadmin = $row['user_issiteadmin'] ?? 0;

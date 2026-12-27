@@ -153,6 +153,7 @@
 				mysqli_stmt_bind_param($stmt, 'si', $password, $userid);
 				MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, ['********', $userid]);
 				mysqli_stmt_close($stmt);
+				RefreshPasswordStamp($userid); /* stay logged in here; other sessions end */
 			}
 			else {
 				Error("Password not changed. This account logs in through the system (NIS/Unix) password, which can't be changed here.");

@@ -186,13 +186,26 @@ window.onload = AreCookiesEnabled;
 		$_SESSION['csrftoken'] = bin2hex(random_bytes(32));
 
 		/* check if they are an admin */
-		$sqlstring = "select user_isadmin, user_id from users where username = ?";
+		$sqlstring = "select user_isadmin, user_id, password, user_enabled, user_deleted from users where username = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, "s", $username);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username]);
 		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
 		$numrows = mysqli_num_rows($result);
 		$userid = $row['user_id'] ?? null;
+
+		/* Unix and CAS logins only prove who the user is, so check here that the account is active. Without
+		   this, includes_php.php would log them out again, and CAS would log them in again, forever (N92) */
+		unset($_SESSION['pwstamp']);
+		if ($numrows > 0) {
+			$accounterror = SessionAccountError($row);
+			if ($accounterror != "") {
+				unset($_SESSION['username'], $_SESSION['validlogin'], $_SESSION['userid']);
+				$GLOBALS['loginerror'] = $accounterror;
+				return false;
+			}
+		}
+
 		if (($row['user_isadmin'] ?? '') == '1')
 			$isadmin = true;
 		else

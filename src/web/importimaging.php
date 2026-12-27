@@ -68,6 +68,16 @@
 	$keyword = GetVariable("keyword");
 	$userspecifiedpatientid = GetVariable("userspecifiedpatientid");
 	
+	/* Permissions (N121): an import holds PHI from the uploaded files, so viewing or acting on one needs
+	   Edit Data on its destination project, the same as importwizard.php. Checked here, once, for every
+	   action that takes an uploadid. Creating an import is checked in NewImport() */
+	if (in_array($action, array('uploadfiles', 'finalizeupload', 'queueforarchive', 'displayimport', 'cancel', 'reparse'), true) && !CanEditUpload($uploadid)) {
+		ob_start();
+		Error("Import [$uploadid] was not found, or you don't have permission to view or change it");
+		$_SESSION['flash'] = ob_get_clean();
+		RedirectTo("importimaging.php");
+	}
+
 	/* imports made by the import wizard are uploaded, reviewed, and archived there */
 	if (in_array($action, array('uploadfiles', 'finalizeupload', 'queueforarchive', 'displayimport', 'reparse'), true) && IsWizardUpload($uploadid))
 		RedirectTo("importwizard.php?action=review&uploadid=$uploadid");
@@ -114,14 +124,19 @@
 			DisplayImportList($displayall);
 			break;
 		case 'viewdcmrcvlogs':
-			DisplayDcmRcvLogs($datestart, $dateend, $keyword);
+			/* the receiver logs cover every project, so they are for admins only (N121) */
+			if (IsAdminUser())
+				DisplayDcmRcvLogs($datestart, $dateend, $keyword);
+			else
+				Error("Only admins can view the DICOM receiver logs");
 			break;
 		case 'displayimport':
 			DisplayImport($uploadid);
 			break;
 		case 'cancel':
 			ob_start();
-			CancelUpload($uploadid);
+			if (VerifyCSRFToken())
+				CancelUpload($uploadid);
 			$_SESSION['flash'] = ob_get_clean();
 			RedirectTo("importimaging.php");
 			break;
@@ -138,6 +153,49 @@
 
 	
 	/* ------------------------------------ functions ------------------------------------ */
+
+
+	/* -------------------------------------------- */
+	/* ------- CanEditProjectImports -------------- */
+	/* -------------------------------------------- */
+	/* true if the current user may import into this project: Edit Data on it, or admin. GetPerm() treats
+	   project 0 as 'any project', so an import without a project is limited to admins here */
+	function CanEditProjectImports($projectid) {
+		if (IsAdminUser()) return true;
+		$projectid = (int)$projectid;
+		if ($projectid < 1) return false;
+		return (bool)GetPerm(GetCurrentUserProjectPermissions(array($projectid)), 'modifydata', $projectid);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- CanEditUpload ---------------------- */
+	/* -------------------------------------------- */
+	/* true if the upload exists and the current user may view and change it */
+	function CanEditUpload($uploadid) {
+		$uploadid = (int)$uploadid;
+		if ($uploadid < 1) return false;
+		$result = IIQuery("select upload_destprojectid from uploads where upload_id = ?", array($uploadid), __LINE__);
+		$row = ($result) ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+		if (!$row) return false;
+		return CanEditProjectImports($row['upload_destprojectid']);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ImportNFSPathError ----------------- */
+	/* -------------------------------------------- */
+	/* returns '' if $path is a directory under [mountdir] that can be imported, otherwise the reason.
+	   Text checks only: directories under [mountdir] may be symlinks to other NFS mounts. The upload
+	   module puts this path in a shell command, so shell characters are refused */
+	function ImportNFSPathError($path) {
+		$path = trim((string)$path);
+		$mountdir = rtrim(trim($GLOBALS['cfg']['mountdir'] ?? ''), '/');
+		if ($mountdir == "") return "The mount directory is not set in the NiDB configuration";
+		if (strpos($path, "$mountdir/") !== 0) return "Must be the full path of a directory under $mountdir";
+		if (preg_match('/[^\\p{L}\\p{N}_.\\/+=,:@%-]/u', $path) !== 0) return "Contains spaces or special characters";
+		return NFSPathError(substr($path, strlen($mountdir)));
+	}
 
 
 	/* -------------------------------------------- */
@@ -185,7 +243,7 @@
 						<div class="field">
 							<div style="display:flex; align-items:center; gap:1em">
 								<label style="white-space:nowrap"><input type="radio" name="datalocation" value="nfs" onchange="updateDataLocation()"> NFS path</label>
-								<input class="ui fluid input" type="text" name="nfspath" id="datalocation_nfs" placeholder="/path/accessible/to/nidb/server" style="flex:1">
+								<input class="ui fluid input" type="text" name="nfspath" id="datalocation_nfs" placeholder="<?=htmlspecialchars(rtrim(trim($GLOBALS['cfg']['mountdir'] ?? ''), '/'), ENT_QUOTES)?>/path/to/data" style="flex:1">
 							</div>
 						</div>
 					</div>
@@ -211,8 +269,13 @@
 								mysqli_stmt_bind_param($stmt, 'si', $username, $instanceid);
 								$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$username, $instanceid]);
 								mysqli_stmt_close($stmt);
-								while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+								$projectrows = array();
+								while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))
+									$projectrows[] = $row;
+								$projectperms = GetCurrentUserProjectPermissions(array_column($projectrows, 'project_id'));
+								foreach ($projectrows as $row) {
 									$project_id = (int)$row['project_id'];
+									if (!GetPerm($projectperms, 'modifydata', $project_id)) continue;
 									$selected = ($project_id == (int)$projectid) ? "selected" : "";
 									?>
 									<option value="<?=$project_id?>" <?=$selected?>><?=htmlspecialchars($row['project_name'] ?? '')?> (<?=htmlspecialchars($row['project_costcenter'] ?? '')?>)</option>
@@ -530,6 +593,18 @@
 			Error("Invalid data location [" . htmlspecialchars($datalocation) . "]");
 			return 0;
 		}
+		if (!CanEditProjectImports($projectid)) {
+			Error("You need Edit Data permission on the destination project to import into it");
+			return 0;
+		}
+		if ($datalocation == "nfs") {
+			$nfspath = trim((string)$nfspath);
+			$nfserr = ImportNFSPathError($nfspath);
+			if ($nfserr != "") {
+				Error("Invalid NFS path <code>" . htmlspecialchars($nfspath) . "</code>. " . htmlspecialchars($nfserr));
+				return 0;
+			}
+		}
 		if (($datalocation == "web") && ($GLOBALS['cfg']['uploaddir'] == "")) {
 			Error("NiDB Configuration Error - Variable [uploaddir] is not set. Contact NiDB system administrator.");
 			return 0;
@@ -682,7 +757,7 @@
 						<tr>
 							<td><?=htmlspecialchars($file['filename'])?></td>
 							<td><?=HumanReadableFilesize($file['offset'])?> of <?=HumanReadableFilesize($file['length'])?> (<?=($file['length'] > 0) ? number_format(100 * $file['offset'] / $file['length'], 1) : 0?>%)</td>
-							<td class="right aligned"><button class="ui mini basic red button" onClick="DiscardFile('<?=$file['url']?>'); return false;">Discard</button></td>
+							<td class="right aligned"><button class="ui mini basic red button" onClick="DiscardFile(<?=htmlspecialchars(json_encode($file['url']), ENT_QUOTES)?>); return false;">Discard</button></td>
 						</tr>
 						<? } ?>
 					</table>
@@ -761,7 +836,7 @@
 				</div>
 
 				<div style="display: flex; justify-content: space-between; align-items: center">
-					<a class="ui basic red button" href="importimaging.php?action=cancel&uploadid=<?=$uploadid?>" onClick="return confirm('Cancel this import? Files uploaded so far will not be imported');">Cancel Import</a>
+					<? PostActionButton("importimaging.php", array('action' => 'cancel', 'uploadid' => (int)$uploadid), 'Cancel Import', 'ui basic red button', 'Cancel this import? Files uploaded so far will not be imported'); ?>
 					<div>
 						<button class="ui primary button" id="startbutton" disabled onClick="StartUploads(); return false;">Step 1 - Upload</button>
 						<button class="ui green button" id="finishbutton" <?=(count($complete) > 0) ? "" : "disabled"?> onClick="FinishUpload(); return false;">Step 2 - Import</button>
@@ -781,8 +856,8 @@
 			var numcomplete = <?=count($complete)?>;
 			/* files the server already has, and files it has partially. Selected files are matched against
 			   these by name and size, so completed files are skipped and partial ones resume */
-			var serverComplete = <?=json_encode($complete)?>;
-			var serverIncomplete = <?=json_encode($incomplete)?>;
+			var serverComplete = <?=json_encode($complete, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE)?>;
+			var serverIncomplete = <?=json_encode($incomplete, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE)?>;
 
 			var MAXPARALLEL = 3;
 			var CHUNKSIZE = 50 * 1024 * 1024; /* each PATCH request stays well under Apache's 1 GiB LimitRequestBody default */
@@ -1162,6 +1237,7 @@
 		$datestart = (string)$datestart;
 		$dateend = (string)$dateend;
 		$keyword = (string)$keyword;
+		$h = function($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES | ENT_SUBSTITUTE); };
 		
 		$sqlstring = "delete from upload_logs where log_date < date_sub(now(), interval 180 day)";
 		$result = MySQLiQuery($sqlstring, __FILE__, __LINE__);
@@ -1190,11 +1266,11 @@
 		<table class="entrytable">
 			<tr>
 				<td>Date</td>
-				<td><input type="date" name="datestart" value="<?=$datestart?>"> - <input type="date" name="dateend" value="<?=$dateend?>"></td>
+				<td><input type="date" name="datestart" value="<?=$h($datestart)?>"> - <input type="date" name="dateend" value="<?=$h($dateend)?>"></td>
 			</tr>
 			<tr>
 				<td>Keyword</td>
-				<td><input type="text" name="keyword" value="<?=$keyword?>"></td>
+				<td><input type="text" name="keyword" value="<?=$h($keyword)?>"></td>
 			</tr>
 		</table>
 		<input type="submit" value="Update">
@@ -1205,7 +1281,7 @@
 			while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
 				$date = $row['log_date'];
 				$msg = $row['log_msg'];
-				echo "[$date] $msg\n";
+				echo $h("[$date] $msg") . "\n";
 			}
 		?>
 		</pre></tt>
@@ -1217,6 +1293,7 @@
 	/* ------- DisplayImportList ------------------ */
 	/* -------------------------------------------- */
 	function DisplayImportList($displayall) {
+		$h = function($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES | ENT_SUBSTITUTE); };
 
 		?>
 		<div class="ui container">
@@ -1231,14 +1308,23 @@
 			</div>
 		<?
 		
-		if ($displayall == "1") {
-			$sqlstring = "select * from uploads a left join projects b on a.upload_destprojectid = b.project_id order by upload_startdate desc";
+		/* only imports into projects where the user has Edit Data; admins see all of them (N121) */
+		$where = "";
+		$params = array();
+		if (!IsAdminUser()) {
+			$projectids = array();
+			$result = MySQLiQuery("select distinct upload_destprojectid from uploads where upload_destprojectid > 0", __FILE__, __LINE__);
+			while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC))
+				$projectids[] = (int)$row['upload_destprojectid'];
+			$perms = GetCurrentUserProjectPermissions($projectids);
+			foreach ($projectids as $pid) {
+				if (GetPerm($perms, 'modifydata', $pid))
+					$params[] = $pid;
+			}
+			$where = (count($params) > 0) ? "where a.upload_destprojectid in (" . implode(",", array_fill(0, count($params), "?")) . ")" : "where 1 = 0";
 		}
-		else {
-			$sqlstring = "select * from uploads a left join projects b on a.upload_destprojectid = b.project_id order by upload_startdate desc limit 10";
-		}
-		//PrintSQL($sqlstring);
-		$result = MySQLiQuery($sqlstring, __FILE__, __LINE__);
+		$limit = ($displayall == "1") ? "" : "limit 10";
+		$result = IIQuery("select * from uploads a left join projects b on a.upload_destprojectid = b.project_id $where order by upload_startdate desc $limit", $params, __LINE__);
 		if (mysqli_num_rows($result) > 0){
 			while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
 				$uploadid = $row['upload_id'];
@@ -1313,62 +1399,9 @@
 				<div class="ui top attached <?=$statuscolor?> segment">
 					<?=$label?>
 					<a class="ui <?=$buttoncolor?> button" href="<?=($filetype == "universal") ? "importwizard.php?action=review&uploadid=$uploadid" : "importimaging.php?action=displayimport&uploadid=$uploadid"?>"><?=$buttonlabel?></a>
-					<span style="font-size: larger;">Importing <b><?=$filecount?> files</b> into <b><?=$projectname?></b> Started <?=date("r", strtotime($startdate))?></span>
+					<span style="font-size: larger;">Importing <b><?=$filecount?> files</b> into <b><?=$h($projectname)?></b> Started <?=date("r", strtotime($startdate))?></span>
 				</div>
 				
-				<!--
-				<div class="ui attached segment">
-					<details>
-					<summary>Details</summary>
-					<table style="all: unset;">
-						<tr>
-							<td>Log</td>
-							<td>
-								<details>
-								<?
-									$sqlstringA = "select * from upload_logs where upload_id = ?";
-									$resultA = IIQuery($sqlstringA, array((int)$uploadid), __LINE__);
-								?>
-								<summary>View Log <span class="tiny"><?=mysqli_num_rows($resultA)?> entries</span></summary>
-								<tt><pre><?
-									while ($rowA = mysqli_fetch_array($resultA, MYSQLI_ASSOC)) {
-										$date = $rowA['log_date'];
-										$msg = $rowA['log_msg'];
-										echo "[$date] $msg\n";
-									}
-								?></pre></tt>
-								</details>
-							</td>
-						</tr>
-						<tr>
-							<td>Uploaded files</td>
-							<td>
-								<details>
-								<summary>File list (<?=count($filelist);?> files)</summary>
-									<tt style="font-size:8pt"><?=implode2("<br>", $filelist)?></tt>
-								</details>
-							</td>
-						</tr>
-						<tr>
-							<td>Source</td>
-							<td><?=$source?></td>
-						</tr>
-						<tr>
-							<td>Source Data path</td>
-							<td><tt><?=$datapath?></tt></td>
-						</tr>
-						<tr>
-							<td>Matching Criteria</td>
-							<td>
-								Subject: <?=$subjectcriteria?><br>
-								Study: <?=$studycriteria?><br>
-								Series: <?=$seriescriteria?>
-							</td>
-						</tr>
-					</table>
-					</details>
-				</div>
-				-->
 				<?DisplayStatusSteps($status, "", "bottom");?>
 				</p>
 				<br><br>
@@ -1437,6 +1470,9 @@
 	/* -------------------------------------------- */
 	function DisplayImport($uploadid) {
 		$uploadid = (int)$uploadid;
+		/* everything read from the upload tables comes from uploaded files or the import form, so it is
+		   escaped where it's printed. The variables stay raw for the matching functions (N56) */
+		$h = function($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES | ENT_SUBSTITUTE); };
 		
 		$result = IIQuery("select * from uploads where upload_id = ?", array($uploadid), __LINE__);
 		if (mysqli_num_rows($result) > 0) {
@@ -1528,7 +1564,7 @@
 						<td class="right aligned"><h4 class="header">Status</h4></td>
 						<td>
 							<div class="ui top attached <?=$statuscolor?> message">
-								<?=$statusmsg?>
+								<?=$h($statusmsg)?>
 								<? if ($percent != "") { ?>
 									<div class="ui basic label"><?=number_format($percent, 1)?>%</div>
 								<? } ?>								
@@ -1553,7 +1589,7 @@
 											while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
 												$date = $row['log_date'];
 												$msg = $row['log_msg'];
-												echo "[$date] $msg\n";
+												echo $h("[$date] $msg") . "\n";
 											}
 										?></pre></tt>
 									</div>
@@ -1570,7 +1606,7 @@
 									Original file list (<?=count($filelist);?> files)
 								</div>
 								<div class="content">
-									<tt><?=implode2("<br>", $filelist)?></tt>
+									<tt><?=implode("<br>", array_map($h, $filelist))?></tt>
 								</div>
 								<?
 									$sqlstringA = "SELECT * FROM upload_subjects a LEFT JOIN upload_studies b on a.uploadsubject_id = b.uploadsubject_id LEFT JOIN upload_series c on b.uploadstudy_id = c.uploadstudy_id WHERE a.upload_id = ? and (uploadsubject_patientid = 'unreadable' or uploadsubject_patientid = 'NiDBunreadable')";
@@ -1587,7 +1623,7 @@
 												Unreadable (<?=count($filelist);?> files)
 											</div>
 											<div class="content">
-												<tt><?=implode2("<br>", $errorfiles)?></tt>
+												<tt><?=implode("<br>", array_map($h, $errorfiles))?></tt>
 											</div>
 										</div>
 										<?
@@ -1598,22 +1634,22 @@
 					</tr>
 					<tr>
 						<td class="right aligned"><h4 class="header">Source</h4></td>
-						<td><?=$source?></td>
+						<td><?=$h($source)?></td>
 					</tr>
 					<tr>
 						<td class="right aligned"><h4 class="header">File format</h4></td>
-						<td><?=$filetype?></td>
+						<td><?=$h($filetype)?></td>
 					</tr>
 					<tr>
 						<td class="right aligned"><h4 class="header">Source Data Path</h4></td>
-						<td><tt><?=$datapath?></tt></td>
+						<td><tt><?=$h($datapath)?></tt></td>
 					</tr>
 					<tr>
 						<td class="right aligned"><h4 class="header">Matching Criteria</h4></td>
 						<td>
-							Subject: <b><?=$subjectcriteria?></b><br>
-							Study: <b><?=$studycriteria?></b><br>
-							Series: <b><?=$seriescriteria?></b>
+							Subject: <b><?=$h($subjectcriteria)?></b><br>
+							Study: <b><?=$h($studycriteria)?></b><br>
+							Series: <b><?=$h($seriescriteria)?></b>
 						</td>
 					</tr>
 				</table>
@@ -1622,7 +1658,7 @@
 					<? if (($status == "uploading") && ($source == "web")) { ?>
 					<a class="ui primary button" title="Select files to upload, or resume an interrupted upload" href="importimaging.php?action=uploadfiles&uploadid=<?=$uploadid?>"><i class="cloud upload icon"></i> Upload / Resume Files</a>
 					<? } ?>
-					<a class="ui red button" title="Cancel the upload" href="importimaging.php?action=cancel&uploadid=<?=$uploadid?>">Cancel Import</a>
+					<? PostActionButton("importimaging.php", array('action' => 'cancel', 'uploadid' => (int)$uploadid), 'Cancel Import', 'ui red button', 'Cancel this import?', 'Cancel the upload'); ?>
 				</div>
 				<!--
 				<h3 class="ui top attached inverted header">Reparse</h3>
@@ -1717,11 +1753,11 @@
 							<div class="column">
 								<i class="dropdown icon"></i>
 								<div class="ui large blue label">
-									<?=$patientid?>
+									<?=$h($patientid)?>
 								</div>
 								<div class="ui large image label">
 									Name
-									<div class="detail"><?=$name?></div>
+									<div class="detail"><?=$h($name)?></div>
 								</div>
 							</div>
 							<div class="right aligned column">
@@ -1730,7 +1766,7 @@
 										<div class="ui small yellow button">
 											<i class="clipboard check icon"></i> Matched existing subject
 										</div>
-										<a href="subjects.php?subjectid=<?=$matchsubjectid?>" class="ui yellow label" target="_blank"><?=$matchsubjectuid?></a>
+										<a href="subjects.php?subjectid=<?=$h($matchsubjectid)?>" class="ui yellow label" target="_blank"><?=$h($matchsubjectuid)?></a>
 									</div>
 								<? } ?>
 							</div>
@@ -1770,19 +1806,19 @@
 									<div class="column">
 										<i class="dropdown icon"></i>
 										<div class="ui large blue label">
-											<?=$desc?>
+											<?=$h($desc)?>
 										</div>
 										<div class="ui large image label">
 											Date
-											<div class="detail"><?=$studydate?></div>
+											<div class="detail"><?=$h($studydate)?></div>
 										</div>
 										<div class="ui large image label">
 											Modality
-											<div class="detail"><?=$modality?></div>
+											<div class="detail"><?=$h($modality)?></div>
 										</div>
 										<div class="ui large image label">
 											Datatype
-											<div class="detail"><?=$datatype?></div>
+											<div class="detail"><?=$h($datatype)?></div>
 										</div>
 									</div>
 									<div class="right aligned column">
@@ -1791,7 +1827,7 @@
 												<div class="ui small yellow button">
 													<i class="clipboard check icon"></i> Matched existing study
 												</div>
-												<a href="studies.php?studyid=<?=$matchstudyid?>" target="_blank" class="ui yellow label"><?=$matchsubjectuid?><?=$matchstudynum?></a>
+												<a href="studies.php?studyid=<?=$h($matchstudyid)?>" target="_blank" class="ui yellow label"><?=$h($matchsubjectuid)?><?=$h($matchstudynum)?></a>
 											</div>
 										<? } ?>
 									</div>
@@ -1832,24 +1868,24 @@
 										<div class="ui two column grid">
 											<div class="column">
 												<i class="dropdown icon"></i>
-												<? if ($status == "parsingcomplete") { ?><input type="checkbox" name="uploadseriesid[]" value="<?=$uploadseriesid?>" checked><?}?>
+												<? if ($status == "parsingcomplete") { ?><input type="checkbox" name="uploadseriesid[]" value="<?=$h($uploadseriesid)?>" checked><?}?>
 												<div class="ui large blue label">
-													<?=$seriesnum?>
+													<?=$h($seriesnum)?>
 												</div>
 												<div class="ui large label">
-													<?=$desc?>
+													<?=$h($desc)?>
 												</div>
 												<div class="ui large image label">
 													Protocol
-													<div class="detail"><?=$protocol?></div>
+													<div class="detail"><?=$h($protocol)?></div>
 												</div>
 												<div class="ui large image label">
 													Date
-													<div class="detail"><?=$seriesdate?></div>
+													<div class="detail"><?=$h($seriesdate)?></div>
 												</div>
 												<div class="ui large image label">
 													Img
-													<div class="detail"><?=$cols?>x<?=$rows?></div>
+													<div class="detail"><?=$h($cols)?>x<?=$h($rows)?></div>
 												</div>
 											</div>
 											<div class="right aligned column">
@@ -1865,7 +1901,7 @@
 										<tt style="font-size: 8pt">
 										<?
 										foreach ($files as $f) {
-											echo "$f<br>";
+											echo $h($f) . "<br>";
 										}
 									?>
 										</tt>

@@ -69,7 +69,7 @@
 		<?
 			/* admin: admins and site admins (the same check admin.php makes) */
 			if (IsAdminUser()) {
-				?><a href="admin.php" class="<? if ((substr($page,0,5) == "admin") || ($page == "settings.php") || ($page == "status.php") || ($page == "reports.php") || ($page == "cleanup.php") || ($page == "stats.php") || ($page == "status.php") || ($page == "longqc.php") || ($page == "backup.php")) { echo "active"; } ?> item"><i class="cog <? if (file_exists("/nidb/setup/dbupgrade")) { echo "yellow loading"; } ?> icon"></i>Admin</a><?
+				?><a href="admin.php" class="<? if ((substr($page,0,5) == "admin") || ($page == "settings.php") || ($page == "status.php") || ($page == "reports.php") || ($page == "cleanup.php") || ($page == "stats.php") || ($page == "status.php") || ($page == "backup.php")) { echo "active"; } ?> item"><i class="cog <? if (file_exists("/nidb/setup/dbupgrade")) { echo "yellow loading"; } ?> icon"></i>Admin</a><?
 			}
 			/* user options */
 			?><a href="users.php" class="<? if ($page=="users.php" || $page=="remoteconnections.php") { echo "active"; } ?> item">My Account <div class="ui mini label"><?=htmlspecialchars($GLOBALS['username'] ?? '')?></div></a><?
@@ -320,7 +320,7 @@
 		}
 		
 		/* admin sub-menu. any pages starting with 'admin' */
-		elseif ((substr($page,0,5) == "admin") || ($page == "settings.php") || ($page == "status.php") || ($page == "reports.php") || ($page == "cleanup.php") || ($page == "stats.php") || ($page == "status.php") || ($page == "longqc.php") || ($page == "backup.php") || ($page == "pipelinesettings.php")) {
+		elseif ((substr($page,0,5) == "admin") || ($page == "settings.php") || ($page == "status.php") || ($page == "reports.php") || ($page == "cleanup.php") || ($page == "stats.php") || ($page == "status.php") || ($page == "backup.php") || ($page == "pipelinesettings.php")) {
 			?><a href="admin.php" class="<? if ($page=="admin.php") { echo "active"; } ?> item"><i class="cog icon"></i> Admin</a><?
 			/* Modules and Settings are site-admin-only pages */
 			if ($GLOBALS['issiteadmin'] ?? false) {

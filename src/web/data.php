@@ -133,12 +133,14 @@
 					</div>
 				</a>
 
+				<? if (IsAdminUser()) { /* the logs cover every project (N121) */ ?>
 				<a class="ui card tile" href="importimaging.php?action=viewdcmrcvlogs">
 					<div class="content">
 						<div class="header">Import Logs</div>
 						<div class="description">View <tt>dcmrcv</tt> DICOM receiver import logs.</div>
 					</div>
 				</a>
+				<? } ?>
 
 				<a class="ui card tile" href="https://github.com/gbook/nidbuploader/releases" target="_blank">
 					<div class="content">

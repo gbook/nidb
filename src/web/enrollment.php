@@ -48,10 +48,14 @@
 			$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
 			if (!empty($row['irb_consent'])) {
 				while (ob_get_level() > 0) ob_end_clean();
-				$finfo = new finfo(FILEINFO_MIME_TYPE);
-				$mime = $finfo->buffer($row['irb_consent']);
-				header('Content-Type: ' . $mime);
-				header('Content-Disposition: inline; filename="irb_consent_' . $id . '"');
+				/* only known types are shown in the browser. Anything else, such as an HTML or SVG file
+				   uploaded before types were checked, is downloaded so it can't run as script (N94) */
+				$type = ConsentFileType($row['irb_consent']);
+				if ($type == null)
+					$type = array('mime' => 'application/octet-stream', 'ext' => 'bin', 'inline' => false);
+				header('Content-Type: ' . $type['mime']);
+				header('Content-Disposition: ' . ($type['inline'] ? 'inline' : 'attachment') . '; filename="irb_consent_' . $id . '.' . $type['ext'] . '"');
+				header('X-Content-Type-Options: nosniff');
 				echo $row['irb_consent'];
 				exit;
 			}
@@ -214,6 +218,81 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- ConsentFileType -------------------- */
+	/* -------------------------------------------- */
+	/* the type of an IRB consent file, from its content (never its name): array(mime, ext, inline), or null
+	   if it isn't an accepted type. Only types that can't contain script are shown inline (N94) */
+	function ConsentFileType($data) {
+		$data = (string)$data;
+
+		$finfo = new finfo(FILEINFO_MIME_TYPE);
+		switch ($finfo->buffer($data)) {
+			case 'application/pdf': return array('mime' => 'application/pdf', 'ext' => 'pdf', 'inline' => true);
+			case 'image/png': return array('mime' => 'image/png', 'ext' => 'png', 'inline' => true);
+			case 'image/jpeg': return array('mime' => 'image/jpeg', 'ext' => 'jpg', 'inline' => true);
+			case 'image/tiff': return array('mime' => 'image/tiff', 'ext' => 'tif', 'inline' => false);
+		}
+
+		/* Word files are a zip (.docx) or OLE (.doc) container, which finfo doesn't always identify further,
+		   so look for the part that every Word document has */
+		if ((substr($data, 0, 4) === "PK\x03\x04") && (strpos($data, 'word/document') !== false))
+			return array('mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'ext' => 'docx', 'inline' => false);
+		if ((substr($data, 0, 8) === "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1") && (strpos($data, "W\0o\0r\0d\0D\0o\0c\0u\0m\0e\0n\0t\0") !== false))
+			return array('mime' => 'application/msword', 'ext' => 'doc', 'inline' => false);
+
+		return null;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ConsentMaxBytes -------------------- */
+	/* -------------------------------------------- */
+	/* largest consent file that can be stored: 10 MB, or the size of the irb_consent column if that is
+	   smaller (it was a 64 KB blob before it became a mediumblob) */
+	function ConsentMaxBytes() {
+		$max = 10 * 1024 * 1024;
+		$sqlstring = "select character_maximum_length 'maxlen' from information_schema.columns where table_schema = database() and table_name = 'enrollment' and column_name = 'irb_consent'";
+		$result = MySQLiQuery($sqlstring, __FILE__, __LINE__);
+		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		$collen = (int)($row['maxlen'] ?? 0);
+		return ($collen > 0) ? min($max, $collen) : $max;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ReadConsentUpload ------------------ */
+	/* -------------------------------------------- */
+	/* contents of the uploaded consent file ($file is its $_FILES entry), or null if no file was chosen.
+	   $err is set if there was a file but it can't be accepted */
+	function ReadConsentUpload($file, &$err) {
+		$err = "";
+		if (!is_array($file) || !is_int($file['error'] ?? null) || ($file['error'] == UPLOAD_ERR_NO_FILE))
+			return null;
+
+		$max = ConsentMaxBytes();
+		$toolarge = "The IRB consent file is too large. The maximum is " . HumanReadableFilesize($max);
+		if (in_array($file['error'], array(UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE), true)) {
+			$err = $toolarge;
+			return null;
+		}
+		if (($file['error'] != UPLOAD_ERR_OK) || !is_uploaded_file($file['tmp_name'])) {
+			$err = "The IRB consent file could not be uploaded";
+			return null;
+		}
+		if (filesize($file['tmp_name']) > $max) {
+			$err = $toolarge;
+			return null;
+		}
+		$data = file_get_contents($file['tmp_name']);
+		if (($data === false) || (ConsentFileType($data) == null)) {
+			$err = "The IRB consent file must be a PDF, PNG, JPEG, TIFF, or Word document";
+			return null;
+		}
+		return $data;
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- UpdateEnrollment ------------------- */
 	/* -------------------------------------------- */
 	/* group, status, and tags are project data (Edit Data on the enrollment's project). The IRB consent
@@ -235,6 +314,17 @@
 			return;
 		}
 
+		/* check the uploaded consent file, if there is one, before anything is saved */
+		$irbconsent = null;
+		if ($modifyphi) {
+			$err = "";
+			$irbconsent = ReadConsentUpload($_FILES['irbconsent'] ?? null, $err);
+			if ($err != "") {
+				Error("$err. The enrollment was not updated");
+				return;
+			}
+		}
+
 		/* start a transaction */
 		$sqlstring = "start transaction";
 		$result = MySQLiQuery($sqlstring,__FILE__,__LINE__);
@@ -249,8 +339,7 @@
 		}
 
 		/* replace IRB consent BLOB if a new file was uploaded */
-		if ($modifyphi && isset($_FILES['irbconsent']) && $_FILES['irbconsent']['error'] == UPLOAD_ERR_OK) {
-			$irbconsent = file_get_contents($_FILES['irbconsent']['tmp_name']);
+		if ($modifyphi && ($irbconsent !== null)) {
 			$sqlstring = "update enrollment set irb_consent = ? where enrollment_id = ?";
 			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 			mysqli_stmt_bind_param($stmt, 'si', $irbconsent, $id);
@@ -579,8 +668,9 @@
 							<? if ($has_irb_consent) { ?><a href="enrollment.php?action=viewirb&id=<?=$enrollmentid?>" target="_blank">View current file</a><br><? } elseif (!$modifyphi) { ?>None<? } ?>
 							<? if ($modifyphi) { ?>
 							<div class="ui file input">
-								<input type="file" name="irbconsent">
+								<input type="file" name="irbconsent" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.doc,.docx">
 							</div>
+							<br><span class="ui grey text">PDF, PNG, JPEG, TIFF, or Word. Maximum <?=HumanReadableFilesize(ConsentMaxBytes())?></span>
 							<? } ?>
 						<? } ?>
 					</td>
