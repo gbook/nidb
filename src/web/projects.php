@@ -2033,9 +2033,9 @@
 				}
 			}
 
-			/* confirm before queueing permanent deletion of the selected studies, or of the subjects they belong to
-			   (type 'study' or 'subject'). The form's action is only changed after the user confirms */
-			function ConfirmObliterate(type) {
+			/* confirm before queueing an operation that deletes the selected studies (obliteratestudy) or the subjects they
+			   belong to (obliteratesubject, rearchivesubjects). The form's action is only changed after the user confirms */
+			function ConfirmDelete(action) {
 				const selectedRows = gridApi.getSelectedRows();
 				if (selectedRows.length < 1) {
 					alert("No studies are selected");
@@ -2043,21 +2043,25 @@
 				}
 
 				/* several of the selected studies can belong to the same subject */
-				const labels = (type == 'subject') ? [...new Set(selectedRows.map((r) => r.uid))] : selectedRows.map((r) => r.uidstudynum);
+				const labels = (action != 'obliteratestudy') ? [...new Set(selectedRows.map((r) => r.uid))] : selectedRows.map((r) => r.uidstudynum);
 				let list = labels.slice(0, 20).join(", ");
 				if (labels.length > 20)
 					list += ", and " + (labels.length - 20) + " more";
 
-				let msg = "PERMANENTLY DELETE " + labels.length + " ";
-				if (type == 'subject')
-					msg += ((labels.length == 1) ? "subject" : "subjects") + "?\n\n" + list + "\n\nThis deletes ALL of their data, including studies that are not selected and studies in other projects. This cannot be undone.";
+				const subjects = labels.length + ((labels.length == 1) ? " subject" : " subjects");
+				const studies = labels.length + ((labels.length == 1) ? " study" : " studies");
+				let msg = "";
+				if (action == 'obliteratesubject')
+					msg = "PERMANENTLY DELETE " + subjects + "?\n\n" + list + "\n\nThis deletes ALL of their data, including studies that are not selected and studies in other projects. This cannot be undone.";
+				else if (action == 'rearchivesubjects')
+					msg = "RE-ARCHIVE " + subjects + "?\n\n" + list + "\n\nTheir DICOM files are queued to be imported again, and the subjects are DELETED from the database with all of their studies (including studies that are not selected and studies in other projects), enrollments, alternate IDs, and family information. Only what can be read from the DICOM files is created again. This cannot be undone.";
 				else
-					msg += ((labels.length == 1) ? "study" : "studies") + "?\n\n" + list + "\n\nThis cannot be undone.";
+					msg = "PERMANENTLY DELETE " + studies + "?\n\n" + list + "\n\nThis cannot be undone.";
 
 				if (!confirm(msg))
 					return false;
 
-				document.theform.elements['action'].value = (type == 'subject') ? 'obliteratesubject' : 'obliteratestudy';
+				document.theform.elements['action'].value = action;
 				return true;
 			}
 			
@@ -2136,15 +2140,15 @@
 				&nbsp; &nbsp;
 				<button class="ui orange button" title="Moves all DICOM files back into the incoming directory to be parsed again. Useful if there was an archiving error and too many subjects are in the wrong place." type="submit" onclick="document.theform.elements['action'].value='rearchivestudies'">Re-archive DICOM studies</button>
 				&nbsp; &nbsp;
-				<button class="ui orange button" title="Moves all DICOM files from this SUBJECT into the incoming directory, and deletes the subject" type="submit" onclick="document.theform.elements['action'].value='rearchivesubjects'">Re-archive Subjects</button>
+				<button class="ui orange button" title="Moves all DICOM files from this SUBJECT into the incoming directory, and deletes the subject" type="submit" onclick="return ConfirmDelete('rearchivesubjects')">Re-archive Subjects</button>
 			</div>
 			
 			<div class="ui segment">
 				<h3 class="ui header">
 					Obliterate
 				</h3>
-				<button class="ui red button" title="Delete the subject permanently" type="submit" onclick="return ConfirmObliterate('subject')"><i class="bomb icon"></i> Obliterate Subjects</button> &nbsp; &nbsp;
-				<button class="ui red button" title="Delete the studies permanently" type="submit" onclick="return ConfirmObliterate('study')"><i class="bomb icon"></i> Obliterate Studies</button>
+				<button class="ui red button" title="Delete the subject permanently" type="submit" onclick="return ConfirmDelete('obliteratesubject')"><i class="bomb icon"></i> Obliterate Subjects</button> &nbsp; &nbsp;
+				<button class="ui red button" title="Delete the studies permanently" type="submit" onclick="return ConfirmDelete('obliteratestudy')"><i class="bomb icon"></i> Obliterate Studies</button>
 			</div>
 		</div>
 		<? } ?>
