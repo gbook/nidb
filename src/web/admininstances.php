@@ -42,7 +42,8 @@
 	require "nidbapi.php";
 	require "menu.php";
 	
-	if (!isAdmin()) {
+	/* instances are site-wide, so only site admins can manage them (N106). Other admins set a user's instances in adminusers.php */
+	if (!isSiteAdmin()) {
 		Error("This account does not have permissions to view this page");
 	}
 	else {
@@ -173,12 +174,48 @@
 	/* -------------------------------------------- */
 	/* ------- DeleteInstance --------------------- */
 	/* -------------------------------------------- */
+	/* refuses to delete the default instance (new logins are added to it), or one that still has projects or
+	   groups. The user memberships and join requests are deleted with the instance; a user left with no
+	   instance is added to the default one at their next login */
 	function DeleteInstance($id) {
+		$id = (int)$id;
+
+		$sqlstring = "select instance_name, instance_default, (select count(*) from projects where instance_id = ?) 'numprojects', (select count(*) from `groups` where instance_id = ?) 'numgroups' from instance where instance_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'iii', $id, $id, $id);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id, $id, $id]);
+		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		mysqli_stmt_close($stmt);
+
+		if (!$row) {
+			Error("Instance not found");
+			return;
+		}
+		$name = htmlspecialchars($row['instance_name'] ?? '');
+		if ($row['instance_default'] == 1) {
+			Error("$name is the default instance. Set another instance as the default before deleting it");
+			return;
+		}
+		$numprojects = (int)$row['numprojects'];
+		$numgroups = (int)$row['numgroups'];
+		if (($numprojects > 0) || ($numgroups > 0)) {
+			Error("$name is still in use by $numprojects project(s) and $numgroups group(s). It was not deleted");
+			return;
+		}
+
+		$sqlstring = "delete from user_instance where instance_id = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'i', $id);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
+		mysqli_stmt_close($stmt);
+
 		$sqlstring = "delete from instance where instance_id = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'i', $id);
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
 		mysqli_stmt_close($stmt);
+
+		Notice("$name deleted");
 	}
 
 
