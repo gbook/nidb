@@ -934,7 +934,7 @@
 		<div id="auditGrid" style="height:65vh; width:100%"></div>
 
 		<!-- ag-grid v36 uses the Theming API (styles injected by the JS); no CSS import or theme class needed -->
-		<script src="//cdn.jsdelivr.net/npm/ag-grid-community@36/dist/ag-grid-community.min.js"></script>
+		<? AGGridScript(); ?>
 		<script>
 		let auditGridApi;
 		(function() {

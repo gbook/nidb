@@ -560,8 +560,6 @@
 			}
 		}
 		?>
-		<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/ag-grid-community@31/styles/ag-grid.css">
-		<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/ag-grid-community@31/styles/ag-theme-balham.css">
 		<style>
 			.arrow-col-header { background: #444 !important; color: #fff; font-size: 2em; !important; }
 			/* highlight for a NiDB instrument/variable that was prefilled by name match */
@@ -590,7 +588,7 @@
 			<div class="ui two column grid" style="padding-bottom: 10px">
 				<div class="ui column">
 					<span style="margin-left:auto;color:#666;font-size:0.9em"><?= count($avicennaRows) ?> mapping<?= count($avicennaRows) != 1 ? 's' : '' ?></span>
-					<input type="text" id="avicennaFilter" placeholder="Search..." oninput="avicennaGridApi.setQuickFilter(this.value)" style="padding:5px 8px;width:250px;border:1px solid #ccc;border-radius:4px">
+					<input type="text" id="avicennaFilter" placeholder="Search..." oninput="avicennaGridApi.setGridOption('quickFilterText', this.value)" style="padding:5px 8px;width:250px;border:1px solid #ccc;border-radius:4px">
 				</div>
 				<div class="ui right aligned column">
 					<button class="ui small button" onclick="exportAvicennaCSV()">
@@ -606,7 +604,7 @@
 					<? } ?>
 				</div>
 			</div>
-			<div id="avicennaGrid" class="ag-theme-balham" style="height:500px;width:100%"></div>
+			<div id="avicennaGrid" style="height:500px;width:100%"></div>
 			<div id="avicennaSelectionToolbar" style="display:none;margin-top:8px;display:none;align-items:center;gap:8px">
 				<span id="avicennaSelectionLabel" style="color:#555;font-size:0.9em"></span>
 				<button class="ui small red button" onclick="deleteSelected('avicenna')"><i class="trash icon"></i> Delete</button>
@@ -715,11 +713,11 @@
 				</button>
 				<? } ?>
 				<input type="text" id="redcapFilter" placeholder="Search..."
-				       oninput="redcapGridApi.setQuickFilter(this.value)"
+				       oninput="redcapGridApi.setGridOption('quickFilterText', this.value)"
 				       style="padding:5px 8px;width:250px;border:1px solid #ccc;border-radius:4px">
 				<span style="margin-left:auto;color:#666;font-size:0.9em"><?= count($redcapRows) ?> mapping<?= count($redcapRows) != 1 ? 's' : '' ?></span>
 			</div>
-			<div id="redcapGrid" class="ag-theme-balham" style="height:500px;width:100%"></div>
+			<div id="redcapGrid" style="height:500px;width:100%"></div>
 			<div id="redcapSelectionToolbar" style="display:none;margin-top:8px;align-items:center;gap:8px">
 				<span id="redcapSelectionLabel" style="color:#555;font-size:0.9em"></span>
 				<button class="ui small red button" onclick="deleteSelected('redcap')"><i class="trash icon"></i> Delete</button>
@@ -1039,7 +1037,7 @@
 			</div>
 		</div>
 
-		<script src="//cdn.jsdelivr.net/npm/ag-grid-community@31/dist/ag-grid-community.min.js"></script>
+		<? AGGridScript(); ?>
 		<script>
 		// Data injected at page render time
 		const projectId    = <?= $projectid ?>;
@@ -1136,12 +1134,10 @@
 
 		// ── Avicenna grid ─────────────────────────────────────────────────
 		avicennaGridApi = agGrid.createGrid(
-			//import { themeBalham } from 'ag-grid-community';
-		
 			document.getElementById('avicennaGrid'),
 			{
+				theme: agGrid.themeBalham,
 				columnDefs: [
-					{ headerName: '', checkboxSelection: true, headerCheckboxSelection: true, width: 40, minWidth: 40, maxWidth: 40, sortable: false, filter: false, resizable: false, hide: !CAN_EDIT },
 					{ field: 'avicenna_survey',        headerName: 'Survey',           sortable: true, filter: true, flex: 1 },
 					{ field: 'avicenna_datasource',    headerName: 'Datasource',       sortable: true, filter: true, flex: 1 },
 					{ field: 'avicenna_variable',      headerName: 'Variable',         sortable: true, filter: true, flex: 1 },
@@ -1178,9 +1174,8 @@
 				rowData:           avicennaData,
 				defaultColDef:     { resizable: true },
 				getRowId:          params => String(params.data.id),
-				rowSelection:       CAN_EDIT ? 'multiple' : undefined,
+				rowSelection:       CAN_EDIT ? { mode: 'multiRow', checkboxes: true, headerCheckbox: true, enableClickSelection: true } : undefined,
 				onSelectionChanged: () => updateSelectionToolbar('avicenna'),
-				//theme: themeBalham,				
 			}
 		);
 
@@ -1188,8 +1183,8 @@
 		redcapGridApi = agGrid.createGrid(
 			document.getElementById('redcapGrid'),
 			{
+				theme: agGrid.themeBalham,
 				columnDefs: [
-					{ headerName: '', checkboxSelection: true, headerCheckboxSelection: true, width: 40, minWidth: 40, maxWidth: 40, sortable: false, filter: false, resizable: false, hide: !CAN_EDIT },
 					{ field: 'redcap_event',      headerName: 'Event',             sortable: true, filter: true, width: 140 },
 					{ field: 'redcap_form',       headerName: 'Form',              sortable: true, filter: true, flex: 1 },
 					{ field: 'redcap_field',      headerName: 'Field',             sortable: true, filter: true, flex: 1 },
@@ -1234,7 +1229,7 @@
 				rowData:            redcapData,
 				defaultColDef:      { resizable: true },
 				getRowId:           params => String(params.data.id),
-				rowSelection:       CAN_EDIT ? 'multiple' : undefined,
+				rowSelection:       CAN_EDIT ? { mode: 'multiRow', checkboxes: true, headerCheckbox: true, enableClickSelection: true } : undefined,
 				onSelectionChanged: () => updateSelectionToolbar('redcap'),
 			}
 		);

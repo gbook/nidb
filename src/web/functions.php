@@ -4396,6 +4396,19 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- AGGridScript ----------------------- */
+	/* -------------------------------------------- */
+	/* Print the script tag that loads ag-grid. Every page uses this, so they all run the same exact
+	   version, and the browser refuses the file if it does not match the integrity hash. To upgrade,
+	   change the version and the hash together:
+	   curl -s <url> | openssl dgst -sha384 -binary | base64 -w0
+	   This build has no legacy CSS themes: set the 'theme' grid option (agGrid.themeBalham, etc) */
+	function AGGridScript() {
+		?><script src="https://cdn.jsdelivr.net/npm/ag-grid-community@36.3.0/dist/ag-grid-community.min.noStyle.js" integrity="sha384-tFJTJV0RpbYo4o6kuQZqSJT2hKZSKstuBqURzDN2odsUkfw0yFVVhHX+q2hfK7jq" crossorigin="anonymous"></script><?
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- UnlinkInstrumentItems -------------- */
 	/* -------------------------------------------- */
 	/* Call before deleting instrument items (and, with $instrumentid, before deleting the instrument),

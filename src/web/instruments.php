@@ -31,7 +31,6 @@
 	<head>
 		<link rel="icon" type="image/png" href="images/squirrel.png">
 		<title>NiDB - Instruments</title>
-		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ag-grid-community@31/styles/ag-theme-alpine.css">
 	</head>
 
 <body>
@@ -607,7 +606,7 @@
 						<? } ?>
 
 						<!-- AG Grid items table -->
-						<div id="item-grid" class="ag-theme-alpine" style="height:55vh; border:1px solid #ddd; border-top:none"></div>
+						<div id="item-grid" style="height:55vh; border:1px solid #ddd; border-top:none"></div>
 
 						<div style="margin-top:4px; color:#aaa; font-size:0.8em"><?=count($items)?> item(s)</div>
 
@@ -623,7 +622,7 @@
 			</div>
 		</div>
 
-<script src="https://cdn.jsdelivr.net/npm/ag-grid-community@31/dist/ag-grid-community.min.js"></script>
+<? AGGridScript(); ?>
 		<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 		<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 		<script>
@@ -720,8 +719,7 @@
 			const typeLabels = { string: 'String', int: 'Int', double: 'Double', enum: 'Enum', timeseries: 'Timeseries', image: 'Image', csv: 'CSV' };
 
 			const colDefs = [
-				{ headerName: '', checkboxSelection: true, headerCheckboxSelection: true, width: 40, minWidth: 40, maxWidth: 40, sortable: false, filter: false, resizable: false, editable: false, hide: !CAN_EDIT },
-				{ field: 'order', headerName: '#', width: 60, rowDrag: CAN_EDIT, editable: false, sort: 'asc', cellStyle: {color:'#aaa'} },
+				{ field: 'order', headerName: '#', width: 90, rowDrag: CAN_EDIT, editable: false, sort: 'asc', cellStyle: {color:'#aaa'} },
 				{ field: 'name',  headerName: 'Item name', flex: 2, editable: CAN_EDIT, onCellValueChanged: saveCell },
 				{ field: 'type',  headerName: 'Type', width: 130, editable: CAN_EDIT,
 					cellEditor: 'agSelectCellEditor',
@@ -828,13 +826,14 @@
 			/* the items grid is only on the page when an instrument is selected */
 			const itemGridDiv = document.getElementById('item-grid');
 			const itemGrid = !itemGridDiv ? null : agGrid.createGrid(itemGridDiv, {
+				theme: agGrid.themeAlpine,
 				columnDefs: colDefs,
 				rowData: itemData,
 				rowDragManaged: CAN_EDIT,
 				animateRows: true,
 				rowHeight: 28,
 				headerHeight: 32,
-				rowSelection: CAN_EDIT ? 'multiple' : undefined,
+				rowSelection: CAN_EDIT ? { mode: 'multiRow', checkboxes: true, headerCheckbox: true, enableClickSelection: true } : undefined,
 				defaultColDef: { sortable: true, filter: true, resizable: true },
 				onSelectionChanged: updateItemSelectionToolbar,
 				onRowDragEnd: (e) => {

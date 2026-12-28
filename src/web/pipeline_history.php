@@ -166,7 +166,7 @@
 		</div>
 
 		<? if (count($rows) > 0) { ?>
-		<script src="//cdn.jsdelivr.net/npm/ag-grid-community@36/dist/ag-grid-community.min.js"></script>
+		<? AGGridScript(); ?>
 		<script>
 		let historyGridApi;
 		let historyMatchingRuns = null;

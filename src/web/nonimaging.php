@@ -1595,7 +1595,7 @@
 		$issiteadmin = (bool)($GLOBALS['issiteadmin'] ?? false);
 
 		?>
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 		<style>
 			.nistep { display: none; }
 			.nistep.active { display: block; }

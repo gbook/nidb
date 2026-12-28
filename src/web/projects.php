@@ -1120,7 +1120,7 @@
 		?>
 		
 		<!-- Include the JS for AG Grid -->
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 
 		<br>
 		<div class="ui text container">
@@ -1573,7 +1573,7 @@
 		?>
 		
 		<!-- Include the JS for AG Grid -->
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 
 		<br>
 		<div class="ui text container">
@@ -1805,7 +1805,7 @@
 		?>
 		
 		<!-- Include the JS for AG Grid -->
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 
 		<br>
 		<div class="ui text container">
@@ -2205,7 +2205,7 @@
 		?>
 		
 		<!-- Include the JS for AG Grid -->
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 
 		<br>
 		<div class="ui text container">

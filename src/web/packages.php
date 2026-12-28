@@ -1820,7 +1820,7 @@
 		?>
 
 		<!-- ag-grid v36 uses the Theming API (styles injected by the JS); no CSS import or theme class needed -->
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community@36/dist/ag-grid-community.min.js"></script>
+		<? AGGridScript(); ?>
 
 		<div class="ui grid">
 			<div class="ui six wide column">
@@ -3085,7 +3085,7 @@
 		<? MarkTime("Before including AGgrid"); ?>
 
 		<!-- ag-grid v36 uses the Theming API (styles injected by the JS); no CSS import or theme class needed -->
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community@36/dist/ag-grid-community.min.js"></script>
+		<? AGGridScript(); ?>
 
 		<? MarkTime("After including AGgrid"); ?>
 

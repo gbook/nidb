@@ -1161,7 +1161,7 @@
 			<div id="pipelinesGrid" style="height:60vh; width:100%"></div>
 		</div>
 
-		<script src="//cdn.jsdelivr.net/npm/ag-grid-community@36/dist/ag-grid-community.min.js"></script>
+		<? AGGridScript(); ?>
 		<script>
 		let pipelineGridApi;
 		const CSRF_TOKEN = <?=json_encode($_SESSION['csrftoken'] ?? '', JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)?>;

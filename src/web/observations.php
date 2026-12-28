@@ -272,7 +272,7 @@
 		flush();
 		?>
 
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 		<link rel="stylesheet" href="scripts/uplot/uPlot.min.css">
 		<script src="scripts/uplot/uPlot.iife.min.js"></script>
 

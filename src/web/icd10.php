@@ -69,7 +69,7 @@
 		$data = json_encode($rowdata, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 		$numcodes = count($rowdata);
 		?>
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 
 		<div class="ui container">
 			<div class="ui top attached yellow segment">

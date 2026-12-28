@@ -118,17 +118,15 @@
 		ShowFlashMessage(); /* show any message from a mutating action that redirected here (PRG) */
 		list($rows, $pendingCount) = GetFileIORequests();
 		?>
-		<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/ag-grid-community@31/styles/ag-grid.css">
-		<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/ag-grid-community@31/styles/ag-theme-alpine.css">
 
 		<div style="margin-bottom:8px;display:flex;align-items:center;gap:10px">
-			<input type="text" id="filterInput" placeholder="Search..." oninput="gridApi.setQuickFilter(this.value)" style="padding:5px 8px;width:250px;border:1px solid #ccc;border-radius:4px">
+			<input type="text" id="filterInput" placeholder="Search..." oninput="gridApi.setGridOption('quickFilterText', this.value)" style="padding:5px 8px;width:250px;border:1px solid #ccc;border-radius:4px">
 			<span id="pendingLabel" class="ui <?= $pendingCount > 0 ? 'yellow' : 'green' ?> label" style="font-size:1em;min-width:160px"><?= $pendingCount > 0 ? '<i class="spinner loading icon"></i>' : '' ?><?= $pendingCount ?> pending operations</span>
 			<span style="margin-left:auto;color:#888">Last refreshed <span id="lastrefresh"></span></span>
 		</div>
-		<div id="fileioGrid" class="ag-theme-alpine" style="height:600px;width:100%"></div>
+		<div id="fileioGrid" style="height:600px;width:100%"></div>
 
-		<script src="//cdn.jsdelivr.net/npm/ag-grid-community@31/dist/ag-grid-community.min.js"></script>
+		<? AGGridScript(); ?>
 		<script>
 		const rowData = <?= json_encode($rows) ?>;
 		const csrfToken = <?= json_encode($_SESSION['csrftoken'] ?? '') ?>;
@@ -218,6 +216,7 @@
 		];
 
 		const gridOptions = {
+			theme: agGrid.themeAlpine,
 			columnDefs,
 			rowData,
 			defaultColDef: { resizable: true },

@@ -1079,7 +1079,7 @@
 		$rowData    = json_encode($rowdata,    JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 		$pinnedData = json_encode(array($pinnedrow), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 		?>
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 		<style>
 			#imagingchecklistgrid { width: 100%; height: 64vh; }
 			.imagingchecklist-html-cell { width: 100%; height: 100%; display: flex; align-items: center; }
@@ -1868,7 +1868,7 @@
 		$rowData    = json_encode($rowdata, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 		$colMeta    = json_encode($obscols, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 		?>
-		<script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
+		<? AGGridScript(); ?>
 		<style>#observationsgrid { width: 100%; height: 64vh; }</style>
 
 		<div style="padding: 0 14px">

@@ -1377,7 +1377,7 @@
 			</div>
 			<div id="batchGrid" style="height:70vh; width:100%"></div>
 
-			<script src="//cdn.jsdelivr.net/npm/ag-grid-community@36/dist/ag-grid-community.min.js"></script>
+			<? AGGridScript(); ?>
 			<script>
 			let batchGridApi;
 			(function() {
@@ -1616,7 +1616,7 @@
 			<div id="obsGrid" style="height:600px;width:100%"></div>
 		</div>
 
-		<script src="//cdn.jsdelivr.net/npm/ag-grid-community@36/dist/ag-grid-community.min.js"></script>
+		<? AGGridScript(); ?>
 		<script>
 		<?php
 		array_walk_recursive($rows, function(&$v) {
