@@ -588,17 +588,18 @@ bool moduleMRIQA::GetMovementStats(QString f, double &maxrx, double &maxry, doub
 	msgs << n->Log("Opening file [" + accfile + "]");
 	QFile af(accfile);
     if (af.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        /* one comma separated line each for X, Y, and Z */
         QTextStream fs(&af);
         for (int i=0; i<accx.size();i++)
-            fs << QString("%1").arg(accx[i]);
+            fs << (i > 0 ? "," : "") << QString("%1").arg(accx[i]);
         fs << Qt::endl;
 
         for (int i=0; i<accy.size();i++)
-            fs << QString("%1").arg(accy[i]);
+            fs << (i > 0 ? "," : "") << QString("%1").arg(accy[i]);
         fs << Qt::endl;
 
         for (int i=0; i<accz.size();i++)
-            fs << QString("%1").arg(accz[i]);
+            fs << (i > 0 ? "," : "") << QString("%1").arg(accz[i]);
         fs << Qt::endl;
 
 		msgs << n->Log("Finished writing to file [" + accfile + "]");

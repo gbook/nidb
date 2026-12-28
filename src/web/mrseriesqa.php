@@ -50,48 +50,49 @@
 	$id = (int)GetVariable("id");
 
 	/* get the path to the QA info */
-	$sqlstring = "select a.*, b.study_num, d.uid from mr_series a left join studies b on a.study_id = b.study_id left join enrollment c on b.enrollment_id = c.enrollment_id left join subjects d on c.subject_id = d.subject_id where a.mrseries_id = ?";
+	$sqlstring = "select a.*, b.study_num, c.project_id, d.uid from mr_series a left join studies b on a.study_id = b.study_id left join enrollment c on b.enrollment_id = c.enrollment_id left join subjects d on c.subject_id = d.subject_id where a.mrseries_id = ?";
 	$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 	mysqli_stmt_bind_param($stmt, 'i', $id);
 	$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id]);
 	mysqli_stmt_close($stmt);
 	$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
-	$series_num = $row['series_num'] ?? '';
-	$study_num = $row['study_num'] ?? '';
-	$uid = $row['uid'] ?? '';
+
+	/* View Data on the series' project is required. A missing series gets the same message, so IDs can't be probed */
+	$projectid = (int)($row['project_id'] ?? 0);
+	if (!$row || (!IsAdminUser() && (($projectid < 1) || !GetPerm(GetCurrentUserProjectPermissions(array($projectid)), 'viewdata', $projectid)))) {
+		?><div class="ui error message">Series not found, or you do not have permission to view its data</div></body></html><?
+		exit(0);
+	}
+
+	$series_num = trim($row['series_num'] ?? '');
+	$study_num = trim($row['study_num'] ?? '');
+	$uid = trim($row['uid'] ?? '');
+	if (($uid == '') || ($study_num == '') || ($series_num == '')) {
+		?><div class="ui error message">This series has no data directory (blank UID, study number, or series number)</div></body></html><?
+		exit(0);
+	}
 	
 	$thumbpath = $GLOBALS['cfg']['archivedir'] . "/$uid/$study_num/$series_num/thumb.png";
 	$qapath = $GLOBALS['cfg']['archivedir'] . "/$uid/$study_num/$series_num/qa";
-	$thumbinfo = getimagesize("$qapath/thumb_lut.png");
-	$thumbheight = $thumbinfo[1];
-
 	$motionfile = "$qapath/MotionCorrection.txt";
+	$movex = $movey = $movez = $movepi = $movero = $moveya = array();
 	if (file_exists($motionfile)) {
-		$filecontents = file($motionfile);
-		
-		$i = 0;
-		$maxx = $maxy = $maxz = $maxpitch = $maxroll = $maxyaw = 0.0;
-		
-		foreach ($filecontents as $line) {
-			$line = trim($line);
-			list($pi,$ro,$ya,$x,$y,$z) = preg_split('/\s+/', $line);
-			
-			$fmovex[] = "[$i, " . number_format($x,6,'.','') . "]";
-			$fmovey[] = "[$i, " . number_format($y,6,'.','') . "]";
-			$fmovez[] = "[$i, " . number_format($z,6,'.','') . "]";
-			$fmovepi[] = "[$i, " . number_format($pi,6,'.','') . "]";
-			$fmovero[] = "[$i, " . number_format($ro,6,'.','') . "]";
-			$fmoveya[] = "[$i, " . number_format($ya,6,'.','') . "]";
+		foreach (file($motionfile) as $line) {
+			$parts = preg_split('/\s+/', trim($line));
+			/* skip blank or incomplete lines */
+			if ((count($parts) < 6) || (count(array_filter(array_slice($parts, 0, 6), 'is_numeric')) < 6))
+				continue;
 
-			$movex[] = $x;
-			$movey[] = $y;
-			$movez[] = $z;
-			$movepi[] = $pi;
-			$movero[] = $ro;
-			$moveya[] = $ya;
-			
-			$i++;
+			$movepi[] = (float)$parts[0];
+			$movero[] = (float)$parts[1];
+			$moveya[] = (float)$parts[2];
+			$movex[] = (float)$parts[3];
+			$movey[] = (float)$parts[4];
+			$movez[] = (float)$parts[5];
 		}
+	}
+
+	if (count($movex) > 0) {
 		$minx = min($movex);
 		$miny = min($movey);
 		$minz = min($movez);
@@ -191,33 +192,14 @@
 	</table>
 
 	<?
-		$accelfile = "$qapath/MotionCorrection2.txt";
-		//echo "$accelfile";
-		if (file_exists($accelfile)) {
-			$filecontents = file($accelfile);
-			$faccx = str_replace("\n","",$filecontents[0]);
-			$faccy = str_replace("\n","",$filecontents[1]);
-			$faccz = str_replace("\n","",$filecontents[2]);
-			$accx = explode(",",$faccx);
-			$accy = explode(",",$faccy);
-			$accz = explode(",",$faccz);
-		}
-		$i = 0;
-		foreach ($accx as $value) {
-			$ffaccx[] = "[$i, " . number_format($value,6,'.','') . "]";
-			$i++;
-		}
-		$i = 0;
-		foreach ($accy as $value) {
-			$ffaccy[] = "[$i, " . number_format($value,6,'.','') . "]";
-			$i++;
-		}
-		$i = 0;
-		foreach ($accz as $value) {
-			$ffaccz[] = "[$i, " . number_format($value,6,'.','') . "]";
-			$i++;
-		}
-		
+		/* velocity is the change in position between volumes, the same as moduleMRIQA::GetMovementStats(). It's calculated
+		   here because older MotionCorrection2.txt files were written without separators, and can't be read (N131) */
+		$accx = Differences($movex);
+		$accy = Differences($movey);
+		$accz = Differences($movez);
+		$hasaccel = (count($accx) > 0) && (count($accy) > 0) && (count($accz) > 0);
+
+		if ($hasaccel) {
 		$minax = min($accx);
 		$minay = min($accy);
 		$minaz = min($accz);
@@ -242,8 +224,8 @@
 				<table style="font-size:10pt">
 					<tr style="font-weight: bold">
 						<td align="center"></td>
-						<td align="center">Velocity <span style="font-weight: normal; font-size: 8pt; color: gray">mm/s</span></td>
-						<td align="center">Total <span style="font-weight: normal; font-size: 8pt; color: gray">mm/s</span></td>
+						<td align="center">Velocity <span style="font-weight: normal; font-size: 8pt; color: gray">mm/volume</span></td>
+						<td align="center">Total <span style="font-weight: normal; font-size: 8pt; color: gray">mm/volume</span></td>
 					</tr>
 					<tr>
 						<td><b>X</b></td>
@@ -266,40 +248,15 @@
 	</table>
 
 	<?
-		$meanintensityfile = "$qapath/meanIntensityOverTime.txt";
-		//echo "$accelfile";
-		if (file_exists($meanintensityfile)) {
-			$filecontents = file($meanintensityfile);
-			$fmint = str_replace("\n","",$filecontents);
 		}
-		$i = 0;
-		foreach ($fmint as $value) {
-			$ffmint[] = "[$i, " . number_format($value,6,'.','') . "]";
-			$i++;
-		}
-		
+
+		/* one value per line */
+		$fmint = ReadNumberColumn("$qapath/meanIntensityOverTime.txt");
+		if (count($fmint) > 0) {
 		$minmint = min($fmint);
 		$maxmint = max($fmint);
 		$rangemint = $maxmint - $minmint;
 		$stdmint = StdDev($fmint);
-		
-		$stdintensityfile = "$qapath/stdevIntensityOverTime.txt";
-		//echo "$accelfile";
-		if (file_exists($stdintensityfile)) {
-			$filecontents = file($stdintensityfile);
-			$fsint = str_replace("\n","",$filecontents);
-		}
-		$i = 0;
-		foreach ($fsint as $value) {
-			$ffsint[] = "[$i, " . number_format($value,6,'.','') . "]";
-			$i++;
-		}
-		
-		$minsint = min($fsint);
-		$maxsint = max($fsint);
-		$rangesint = $maxsint - $minsint;
-		$stdsint = StdDev($fsint);
-
 	?>
 
 	<table>
@@ -320,31 +277,17 @@
 						<td style="background-color:#EFEFEF; padding: 3px 10px"><?=number_format($minmint,2)?> &emsp;<?=number_format($maxmint,2)?></td>
 						<td style="background-color:#EFEFEF; padding: 3px 10px"><b><?=number_format($rangemint,2)?></b> &plusmn;<?=number_format($stdmint,2)?></td>
 					</tr>
-					<!--
-					<tr>
-						<td><b>Mean Intensity</b></td>
-						<td style="background-color:#EFEFEF; padding: 3px 10px"><?=number_format($minsint,2)?> &emsp;<?=number_format($maxsint,2)?></td>
-						<td style="background-color:#EFEFEF; padding: 3px 10px"><b><?=number_format($rangesint,2)?></b> &plusmn;<?=number_format($stdsint,2)?></td>
-					</tr>
-					-->
 				</table>
 			</td>
 		</tr>
 	</table>
 
 	<?
-		$cogmmfile = "$qapath/centerOfGravityOverTimeMM.txt";
-		//echo "$accelfile";
-		if (file_exists($cogmmfile)) {
-			$filecontents = file($cogmmfile);
-			$fcogmm = str_replace("\n","",$filecontents);
 		}
-		$i = 0;
-		foreach ($fcogmm as $value) {
-			$ffcogmm[] = "[$i, " . number_format($value,6,'.','') . "]";
-			$i++;
-		}
-		
+
+		/* the first number on each line (fslstats writes X, Y, and Z) */
+		$fcogmm = ReadNumberColumn("$qapath/centerOfGravityOverTimeMM.txt");
+		if (count($fcogmm) > 0) {
 		$mincogmm = min($fcogmm);
 		$maxcogmm = max($fcogmm);
 		$rangecogmm = $maxcogmm - $mincogmm;
@@ -374,31 +317,36 @@
 		</tr>
 	</table>
 	
+	<? } ?>
+
 	<script id="source" language="javascript" type="text/javascript">
 		$(function () {
-			var movex = [<? echo implode(', ',$fmovex); ?>];
-			var movey = [<? echo implode(', ',$fmovey); ?>];
-			var movez = [<? echo implode(', ',$fmovez); ?>];
+			var movex = [<?=PlotPoints($movex)?>];
+			var movey = [<?=PlotPoints($movey)?>];
+			var movez = [<?=PlotPoints($movez)?>];
 			$.plot($("#movementgraph"), [ { label: "x (mm)", color: '#F00', data: movex }, { label: "y (mm)", color: '#4B4', data: movey }, { label: "z (mm)", color: '#00F', data: movez } ]);
 
-			var accx = [<? echo implode(', ',$ffaccx); ?>];
-			var accy = [<? echo implode(', ',$ffaccy); ?>];
-			var accz = [<? echo implode(', ',$ffaccz); ?>];
-			$.plot($("#accelgraph"), [ { label: "x (mm/s)", color: '#F00', data: accx }, { label: "y (mm/s)", color: '#4B4', data: accy }, { label: "z (mm/s)", color: '#00F', data: accz } ]);
+			<? if ($hasaccel) { ?>
+			var accx = [<?=PlotPoints($accx)?>];
+			var accy = [<?=PlotPoints($accy)?>];
+			var accz = [<?=PlotPoints($accz)?>];
+			$.plot($("#accelgraph"), [ { label: "x (mm/volume)", color: '#F00', data: accx }, { label: "y (mm/volume)", color: '#4B4', data: accy }, { label: "z (mm/volume)", color: '#00F', data: accz } ]);
 
-			var movepi = [<? echo implode(', ',$fmovepi); ?>];
-			var movero = [<? echo implode(', ',$fmovero); ?>];
-			var moveya = [<? echo implode(', ',$fmoveya); ?>];
+			<? } ?>
+			var movepi = [<?=PlotPoints($movepi)?>];
+			var movero = [<?=PlotPoints($movero)?>];
+			var moveya = [<?=PlotPoints($moveya)?>];
 			$.plot($("#rotationgraph"), [ { label: "pitch (deg)", color: '#F00', data: movepi }, { label: "roll (deg)", color: '#4B4', data: movero }, { label: "yaw (deg)", color: '#00F', data: moveya } ]);
 			
-			var mint = [<? echo implode(', ',$ffmint); ?>];
-			//var sint = [<? echo implode(', ',$ffsint); ?>];
+			<? if (count($fmint) > 0) { ?>
+			var mint = [<?=PlotPoints($fmint)?>];
 			$.plot($("#intensitygraph"), [ { label: "intensity (mean)", color: '#F00', data: mint } ]);
-			//$.plot($("#intensitygraph"), [ { label: "intensity (mean)", color: '#F00', data: mint }, { label: "intensity (stdev)", color: '#4B4', data: sint } ]);
-			
-			var mcogmm = [<? echo implode(', ',$ffcogmm); ?>];
-			//var sint = [<? echo implode(', ',$ffsint); ?>];
+			<? } ?>
+
+			<? if (count($fcogmm) > 0) { ?>
+			var mcogmm = [<?=PlotPoints($fcogmm)?>];
 			$.plot($("#cogmmgraph"), [ { label: "COG (mm)", color: '#F00', data: mcogmm } ]);
+			<? } ?>
 		});
 	</script>
 	<?
@@ -509,26 +457,9 @@
 	<br>
 	<div class="ui four column grid">
 		<?
-			$minMaxMeanFile = "$qapath/minMaxMean.txt";
-			if (file_exists($minMaxMeanFile)) {
-				$parts = explode(' ', file_get_contents($minMaxMeanFile));
-				$minMean = $parts[0];
-				$maxMean = $parts[1];
-			}
-			
-			$minMaxSigmaFile = "$qapath/minMaxSigma.txt";
-			if (file_exists($minMaxSigmaFile)) {
-				$parts = explode(' ', file_get_contents($minMaxSigmaFile));
-				$minSigma = $parts[0];
-				$maxSigma = $parts[1];
-			}
-			
-			$minMaxVarianceFile = "$qapath/minMaxVariance.txt";
-			if (file_exists($minMaxVarianceFile)) {
-				$parts = explode(' ', file_get_contents($minMaxVarianceFile));
-				$minVariance = $parts[0];
-				$maxVariance = $parts[1];
-			}
+			list($minMean, $maxMean) = ReadMinMax("$qapath/minMaxMean.txt");
+			list($minSigma, $maxSigma) = ReadMinMax("$qapath/minMaxSigma.txt");
+			list($minVariance, $maxVariance) = ReadMinMax("$qapath/minMaxVariance.txt");
 		?>
 		
 		<? if (file_exists("$qapath/Tmean.png")) { ?>
@@ -652,17 +583,17 @@
 				<td valign="top">
 					<?
 					if ($moduleid != $lastmoduleid) {
-						echo "$modulename";
+						echo htmlspecialchars($modulename ?? '');
 					}
 					?>
 				</td>
 				<td valign="top" class="name">
-					<?=$resultname?>
+					<?=htmlspecialchars($resultname)?>
 				</td>
 				<td class="value">
 				<?
 				if (trim($number) != "") {
-					echo "$number <span class='tiny'>$units</span>";
+					echo htmlspecialchars($number) . " <span class='tiny'>" . htmlspecialchars($units) . "</span>";
 				}
 				elseif (trim($text) != "") {
 					switch ($resulttype) {
@@ -675,8 +606,11 @@
 				elseif (trim($file) != "") {
 					$filepath = "$qapath/$file";
 					?>
-					<img style="border: solid 1px #666666; " src="data:image/png;base64,<?=base64_encode(file_get_contents("$filepath"))?>">
-					<?
+					<? if ((strpos($file, '..') === false) && is_file($filepath)) { ?>
+					<img style="border: solid 1px #666666; " src="data:image/png;base64,<?=base64_encode(file_get_contents($filepath))?>">
+					<? } else { ?>
+					File not found
+					<? }
 				}
 				?>
 				</td>
@@ -691,6 +625,63 @@
 	</body>
 	</html>
 	<?
+
+
+# ----------------------------------------------------------
+# --------- NumericValues ----------------------------------
+# ----------------------------------------------------------
+/* the numeric values of an array of strings, as floats. Anything else is dropped */
+function NumericValues($values) {
+	return array_map('floatval', array_values(array_filter(array_map('trim', $values), 'is_numeric')));
+}
+
+
+# ----------------------------------------------------------
+# --------- Differences ------------------------------------
+# ----------------------------------------------------------
+/* the difference between each value and the one before it (one fewer value than $values) */
+function Differences($values) {
+	$d = array();
+	for ($i = 1; $i < count($values); $i++)
+		$d[] = $values[$i] - $values[$i-1];
+	return $d;
+}
+
+
+# ----------------------------------------------------------
+# --------- ReadNumberColumn -------------------------------
+# ----------------------------------------------------------
+/* the first number on each line of a file. Returns an empty array if the file is missing or empty */
+function ReadNumberColumn($path) {
+	if (!file_exists($path))
+		return array();
+	$values = array();
+	foreach (file($path) as $line)
+		$values[] = preg_split('/\s+/', trim($line))[0];
+	return NumericValues($values);
+}
+
+
+# ----------------------------------------------------------
+# --------- ReadMinMax -------------------------------------
+# ----------------------------------------------------------
+/* array(min, max) from a file with two numbers. 0 is used for missing values */
+function ReadMinMax($path) {
+	$parts = file_exists($path) ? preg_split('/\s+/', trim(file_get_contents($path))) : array();
+	return array((float)($parts[0] ?? 0), (float)($parts[1] ?? 0));
+}
+
+
+# ----------------------------------------------------------
+# --------- PlotPoints -------------------------------------
+# ----------------------------------------------------------
+/* "[0, value], [1, value], ..." for a flot graph */
+function PlotPoints($values) {
+	$points = array();
+	foreach (array_values($values) as $i => $value)
+		$points[] = "[$i, " . number_format($value, 6, '.', '') . "]";
+	return implode(', ', $points);
+}
 
 
 # ----------------------------------------------------------
@@ -749,7 +740,7 @@ function DisplayGraph($text,$resultname,$units,$label,$graphnum)	{
 			var col<?=$i?> = [<? echo implode(', ',$col[$i] ?? array()); ?>];
 			<?
 				/* json_encode the label so a quote in a label or unit can't break out of the JS string */
-				$opts[$i] = "{ label: " . json_encode(($labels[$i] ?? "col $i") . " ($units)") . ", data: col$i }";
+				$opts[$i] = "{ label: " . json_encode(($labels[$i] ?? "col $i") . " ($units)", JSON_HEX_TAG | JSON_HEX_AMP | JSON_PARTIAL_OUTPUT_ON_ERROR) . ", data: col$i }";
 			} ?>
 			$.plot($("#movementgraph<?=$graphnum?>"), [ <?=implode(', ',$opts);?> ]);
 		});
@@ -758,15 +749,15 @@ function DisplayGraph($text,$resultname,$units,$label,$graphnum)	{
 	<table>
 		<tr>
 			<td align="center">
-				<b><?=$resultname?></b>
+				<b><?=htmlspecialchars($resultname)?></b>
 				<div id="movementgraph<?=$graphnum?>" style="width:600px;height:180px;"></div>
 			</td>
 			<td>
 				<table style="font-size:10pt">
 					<tr style="font-weight: bold">
 						<td align="center"></td>
-						<td align="center">Range <span style="font-weight: normal; font-size: 8pt; color: gray"><?=$units?></span></td>
-						<td align="center">Total <span style="font-weight: normal; font-size: 8pt; color: gray"><?=$units?></span></td>
+						<td align="center">Range <span style="font-weight: normal; font-size: 8pt; color: gray"><?=htmlspecialchars($units)?></span></td>
+						<td align="center">Total <span style="font-weight: normal; font-size: 8pt; color: gray"><?=htmlspecialchars($units)?></span></td>
 					</tr>
 					<?
 					for ($i=0;$i<$numcols;$i++) {
@@ -802,7 +793,7 @@ function DisplayMinMax($text,$resultname,$units,$label) {
 	$min = (float)($parts[0] ?? 0);
 	$max = (float)($parts[1] ?? 0);
 	?>
-		<?=number_format($min,2)?> <span class="tiny"><?=$units?></span> - <?=number_format($max,2)?> <span class="tiny"><?=$units?></span>
+		<?=number_format($min,2)?> <span class="tiny"><?=htmlspecialchars($units)?></span> - <?=number_format($max,2)?> <span class="tiny"><?=htmlspecialchars($units)?></span>
 	<?
 }
 
