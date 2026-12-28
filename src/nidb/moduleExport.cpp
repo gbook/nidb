@@ -471,8 +471,11 @@ bool moduleExport::ExportLocal(int exportid, QString exporttype, QString nfsdir,
 
         if (exporttype == "nfs")
             bidsDirPath = QString("%1%2").arg(n->cfg["mountdir"]).arg(nfsdir);
-        else if (exporttype == "web")
-            bidsDirPath = QString("%1").arg(tmpexportdir);
+        else if (exporttype == "web") {
+            /* ExportBIDS() writes to a sub-directory of this. The whole tmpexportdir is deleted after it's zipped, below */
+            tmpexportdir = n->cfg["tmpdir"] + "/" + GenerateRandomString(20);
+            bidsDirPath = tmpexportdir;
+        }
         else
             bidsDirPath = QString("%1/NiDB-%2").arg(n->cfg["exportdir"]).arg(exportid);
 
