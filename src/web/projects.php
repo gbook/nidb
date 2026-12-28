@@ -2024,11 +2024,41 @@
 			function onSubmitForm() {
 				const selectedRows = gridApi.getSelectedRows();
 				
-				let studyIDs = [];
+				/* remove the IDs from an earlier submit (the page can be restored by the Back button), so only the current selection is sent */
+				document.theform.querySelectorAll("input[type='hidden'][name='studyids[]']").forEach((e) => e.remove());
+
 				for (let i=0; i < selectedRows.length; i++) {
 					let inputStr = "<input type='hidden' name='studyids[]' value='" + selectedRows[i].studyid + "'>";
 					document.theform.insertAdjacentHTML('beforeend', inputStr);
 				}
+			}
+
+			/* confirm before queueing permanent deletion of the selected studies, or of the subjects they belong to
+			   (type 'study' or 'subject'). The form's action is only changed after the user confirms */
+			function ConfirmObliterate(type) {
+				const selectedRows = gridApi.getSelectedRows();
+				if (selectedRows.length < 1) {
+					alert("No studies are selected");
+					return false;
+				}
+
+				/* several of the selected studies can belong to the same subject */
+				const labels = (type == 'subject') ? [...new Set(selectedRows.map((r) => r.uid))] : selectedRows.map((r) => r.uidstudynum);
+				let list = labels.slice(0, 20).join(", ");
+				if (labels.length > 20)
+					list += ", and " + (labels.length - 20) + " more";
+
+				let msg = "PERMANENTLY DELETE " + labels.length + " ";
+				if (type == 'subject')
+					msg += ((labels.length == 1) ? "subject" : "subjects") + "?\n\n" + list + "\n\nThis deletes ALL of their data, including studies that are not selected and studies in other projects. This cannot be undone.";
+				else
+					msg += ((labels.length == 1) ? "study" : "studies") + "?\n\n" + list + "\n\nThis cannot be undone.";
+
+				if (!confirm(msg))
+					return false;
+
+				document.theform.elements['action'].value = (type == 'subject') ? 'obliteratesubject' : 'obliteratestudy';
+				return true;
 			}
 			
 		</script>
@@ -2113,8 +2143,8 @@
 				<h3 class="ui header">
 					Obliterate
 				</h3>
-				<button class="ui red button" title="Delete the subject permanently" type="submit" onclick="document.theform.elements['action'].value='obliteratesubject'"><i class="bomb icon"></i> Obliterate Subjects</button> &nbsp; &nbsp;
-				<button class="ui red button" title="Delete the studies permanently" type="submit" onclick="document.theform.elements['action'].value='obliteratestudy'"><i class="bomb icon"></i> Obliterate Studies</button>
+				<button class="ui red button" title="Delete the subject permanently" type="submit" onclick="return ConfirmObliterate('subject')"><i class="bomb icon"></i> Obliterate Subjects</button> &nbsp; &nbsp;
+				<button class="ui red button" title="Delete the studies permanently" type="submit" onclick="return ConfirmObliterate('study')"><i class="bomb icon"></i> Obliterate Studies</button>
 			</div>
 		</div>
 		<? } ?>

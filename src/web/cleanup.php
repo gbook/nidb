@@ -51,6 +51,26 @@
 	//PrintVariable($_GET);
 	//PrintVariable($_POST);
 	
+	?>
+	<script>
+	/* confirm deletion of the checked rows, with the number of rows and their labels (data-label). Returns false if
+	   nothing is checked or the user cancels. what: singular name, consequence: sentence shown at the end */
+	function ConfirmDelete(what, plural, consequence) {
+		var selected = $(".allcheck input[type='checkbox']:checked");
+		if (selected.length < 1) {
+			alert("No " + plural + " are selected");
+			return false;
+		}
+		var labels = selected.map(function() { return $(this).attr("data-label"); }).get();
+		var list = labels.slice(0, 20).join(", ");
+		if (labels.length > 20)
+			list += ", and " + (labels.length - 20) + " more";
+
+		return confirm("PERMANENTLY DELETE " + labels.length + " " + ((labels.length == 1) ? what : plural) + "?\n\n" + list + "\n\n" + consequence);
+	}
+	</script>
+	<?
+
 	/* ----- setup variables ----- */
 	/* mutating actions require POST + CSRF token (only from the page's forms) */
 	$action = GetSafeAction(array('deactivatesubjects', 'obliteratesubjects', 'deleteenrollments', 'deletestudies'));
@@ -421,13 +441,13 @@
 				<td><?=htmlspecialchars($gender ?? '')?></td>
 				<td><?=$lastupdate?></td>
 				<td><?=$isactive?></td>
-				<td class="allcheck"><input type='checkbox' name="subjectids[]" value="<?=(int)$subject_id?>"></td>
+				<td class="allcheck"><input type='checkbox' name="subjectids[]" value="<?=(int)$subject_id?>" data-label="<?=htmlspecialchars($uid ?? '')?>"></td>
 			</tr>
 			<?
 		}
 		?>
 			<tr>
-				<td colspan="6" align="right"><input type="submit" value="Deactivate" onClick="document.theform.action.value='deactivatesubjects'; document.theform.submit()"> &nbsp; <input type="submit" value="Obliterate" onClick="document.theform.action.value='obliteratesubjects'; document.theform.submit()"></td>
+				<td colspan="6" align="right"><input type="submit" value="Deactivate" onClick="document.theform.elements['action'].value='deactivatesubjects'"> &nbsp; <input type="submit" value="Obliterate" onClick="if (!ConfirmDelete('subject', 'subjects', 'All of their database entries will be removed. This cannot be undone.')) return false; document.theform.elements['action'].value='obliteratesubjects'"></td>
 			</tr>
 			</tbody>
 		</table>
@@ -498,13 +518,13 @@
 				<td><?=$enroll_startdate?></td>
 				<td><?=$enroll_enddate?></td>
 				<td><?=$lastupdate?></td>
-				<td class="allcheck"><input type='checkbox' name="enrollmentids[]" value="<?=(int)$enrollment_id?>"></td>
+				<td class="allcheck"><input type='checkbox' name="enrollmentids[]" value="<?=(int)$enrollment_id?>" data-label="<?=htmlspecialchars(($uid ?? '') . ' (' . ($project_name ?? '') . ')')?>"></td>
 			</tr>
 			<?
 		}
 		?>
 			<tr>
-				<td colspan="8" align="right"><input type="submit" value="Delete Enrollments" class="ui red button"></td>
+				<td colspan="8" align="right"><input type="submit" value="Delete Enrollments" class="ui red button" onClick="return ConfirmDelete('enrollment', 'enrollments', 'This cannot be undone.')"></td>
 			</tr>
 			</tbody>
 		</table>
@@ -583,13 +603,13 @@
 				<td><?=$enroll_startdate?></td>
 				<td><?=$enroll_enddate?></td>
 				<td><?=$lastupdate?></td>
-				<td class="allcheck"><input type='checkbox' name="studyids[]" value="<?=(int)$study_id?>"></td>
+				<td class="allcheck"><input type='checkbox' name="studyids[]" value="<?=(int)$study_id?>" data-label="<?=htmlspecialchars(($uid ?? '') . ($row['study_num'] ?? ''))?>"></td>
 			</tr>
 			<?
 		}
 		?>
 			<tr>
-				<td colspan="8" align="right"><input type="submit" value="Delete Studies"></td>
+				<td colspan="8" align="right"><input type="submit" value="Delete Studies" onClick="return ConfirmDelete('study', 'studies', 'This cannot be undone.')"></td>
 			</tr>
 			</tbody>
 		</table>
