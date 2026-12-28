@@ -1051,6 +1051,7 @@
 		/* delete all information about this subject from the database */
 		$username = $_SESSION['username'];
 		$sqlstring = "insert into fileio_requests (fileio_operation, data_type, data_id, username, requestdate) values ('delete', 'subject', ?, ?, now())";
+		$numqueued = 0;
 		foreach ($ids as $id) {
 			$id = (int)$id;
 			if ($id < 1) continue;
@@ -1058,9 +1059,13 @@
 			mysqli_stmt_bind_param($stmt, 'is', $id, $username);
 			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id, $username]);
 			mysqli_stmt_close($stmt);
+			$numqueued++;
 		}
 
-		Notice("Subject(s) queued for obliteration");
+		if ($numqueued > 0)
+			Notice("$numqueued subject(s) queued for obliteration");
+		else
+			Error("No subjects were selected");
 	}
 	
 	
@@ -2824,6 +2829,27 @@
 				});
 			});
 		});
+
+		/* confirm with the number of subjects and their UIDs before queueing permanent deletion. The form's action is only
+		   changed after the user confirms */
+		function ObliterateSelectedSubjects() {
+			var selected = $("input[name='ids[]']:checked");
+			if (selected.length < 1) {
+				alert("No subjects are selected. Use the checkboxes in the right-hand column to select subjects to obliterate.");
+				return;
+			}
+
+			var uids = selected.map(function() { return $(this).attr("data-uid"); }).get();
+			var list = uids.slice(0, 20).join(", ");
+			if (uids.length > 20)
+				list += ", and " + (uids.length - 20) + " more";
+
+			var label = (uids.length == 1) ? "1 subject" : uids.length + " subjects";
+			if (confirm("PERMANENTLY DELETE " + label + "?\n\n" + list + "\n\nAll of their database entries will be removed. This cannot be undone.")) {
+				document.subjectlist.elements["action"].value = "obliterate";
+				document.subjectlist.submit();
+			}
+		}
 		</script>
 		<tbody>
 			<form method="post" action="subjects.php" name="subjectlist" class="ui form">
@@ -2976,7 +3002,7 @@
 							<td></td>
 							<? if ($GLOBALS['issiteadmin']) { ?>
 							<td style="background-color: Lavender">
-								<input type="checkbox" name="ids[]" value="<?=$id?>">
+								<input type="checkbox" name="ids[]" value="<?=$id?>" data-uid="<?=$h($uid)?>">
 							</td>
 							<? } ?>
 						</tr>
@@ -3021,7 +3047,7 @@
 			
 			<div class="right menu">
 				<? if ($GLOBALS['issiteadmin']) {?>
-				<a class="item" style="background-color: Lavender" title="Remove all database entries for the subject and move their data to a /deleted directory" onclick="document.subjectlist.action='subjects.php';document.subjectlist.action.value='obliterate'; document.subjectlist.submit();">Obliterate Subjects</a>
+				<a class="item" style="background-color: Lavender" title="Remove all database entries for the subject and move their data to a /deleted directory" onclick="ObliterateSelectedSubjects(); return false;">Obliterate Subjects</a>
 				<? } ?>
 			</div>
 		</div>
