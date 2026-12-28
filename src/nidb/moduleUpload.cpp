@@ -167,7 +167,8 @@ bool moduleUpload::ReadUploads() {
 
             /* copy in files from uploadtmp or nfs to the uploadstagingdir */
             io->AppendUploadLog(QString("Beginning copy of data from original path [%1] to upload staging path [%2]").arg(upload_datapath).arg(uploadstagingpath));
-            QString systemstring = QString("rsync -a --stats %1/ %2/").arg(upload_datapath).arg(uploadstagingpath);
+            /* the paths are filled in with one arg() call, so a path containing %2 isn't treated as a placeholder */
+            QString systemstring = QString("rsync -a --stats -- %1/ %2/").arg(ShellQuote(upload_datapath), ShellQuote(uploadstagingpath));
             if ((upload_type == "universal") && (upload_source == "nfs")) {
                 /* only the files in the import wizard's manifest. Symlinks that point outside the folder are skipped (D12) */
                 QString listfile = uploadstagingpath + ".files";
@@ -177,7 +178,7 @@ bool moduleUpload::ReadUploads() {
                     SetUploadStatus(uploadRowID, "parsingerror");
                     continue;
                 }
-                systemstring = QString("rsync -a -r --safe-links --stats --files-from=%1 %2/ %3/").arg(ShellQuote(listfile)).arg(ShellQuote(upload_datapath)).arg(ShellQuote(uploadstagingpath));
+                systemstring = QString("rsync -a -r --safe-links --stats --files-from=%1 -- %2/ %3/").arg(ShellQuote(listfile), ShellQuote(upload_datapath), ShellQuote(uploadstagingpath));
                 io->AppendUploadLog(SystemCommand(systemstring, true, true));
                 QFile::remove(listfile);
             }

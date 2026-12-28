@@ -217,7 +217,18 @@
 	/* -------------------------------------------- */
 	function UpdateCluster($clusterid, $clustername, $clusterdesc, $clustertype, $clusteruser, $clustersubmithost, $clustersubmithostuser, $clusterqueue) {
 		$clusterid = (int)$clusterid;
-		
+
+		/* the submit host, users and queue are put on ssh command lines (cluster.php and the backend) */
+		$clustersubmithost = trim($clustersubmithost ?? '');
+		$clustersubmithostuser = trim($clustersubmithostuser ?? '');
+		$clusteruser = trim($clusteruser ?? '');
+		$clusterqueue = trim($clusterqueue ?? '');
+		$msg = ValidatePipelineClusterFields($clustersubmithost, $clustersubmithostuser, $clusteruser, $clusterqueue);
+		if ($msg != "") {
+			Error("Cluster not updated. $msg");
+			return;
+		}
+
 		$sqlstring = "update compute_cluster set cluster_name = ?, cluster_desc = ?, cluster_type = ?, submit_hostname = ?, submithost_username = ?, cluster_username = ?, queues = ? where computecluster_id = ?";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'sssssssi', $clustername, $clusterdesc, $clustertype, $clustersubmithost, $clustersubmithostuser, $clusteruser, $clusterqueue, $clusterid);
@@ -232,6 +243,17 @@
 	/* ------- AddCluster ------------------------- */
 	/* -------------------------------------------- */
 	function AddCluster($clustername, $clusterdesc, $clustertype, $clusteruser, $clustersubmithost, $clustersubmithostuser, $clusterqueue) {
+		/* the submit host, users and queue are put on ssh command lines (cluster.php and the backend) */
+		$clustersubmithost = trim($clustersubmithost ?? '');
+		$clustersubmithostuser = trim($clustersubmithostuser ?? '');
+		$clusteruser = trim($clusteruser ?? '');
+		$clusterqueue = trim($clusterqueue ?? '');
+		$msg = ValidatePipelineClusterFields($clustersubmithost, $clustersubmithostuser, $clusteruser, $clusterqueue);
+		if ($msg != "") {
+			Error("Cluster not added. $msg");
+			return;
+		}
+
 		$sqlstring = "insert into compute_cluster (cluster_name, cluster_desc, cluster_type, submit_hostname, submithost_username, cluster_username, queues) values (?, ?, ?, ?, ?, ?, ?)";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 'sssssss', $clustername, $clusterdesc, $clustertype, $clustersubmithost, $clustersubmithostuser, $clusteruser, $clusterqueue);

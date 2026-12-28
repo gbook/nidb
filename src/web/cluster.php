@@ -1313,8 +1313,8 @@
 	/* ------- GetClusterStats (SGE) -------------- */
 	/* -------------------------------------------- */
 	function GetClusterStats() {
-		$command = "ssh " . $GLOBALS['cfg']['clustersubmithost'] . " qstat -f -u '*' 2>&1";
-		$statsoutput = explode("\n", shell_exec($command));
+		$command = "ssh -- " . escapeshellarg($GLOBALS['cfg']['clustersubmithost'] ?? '') . " qstat -f -u '*' 2>&1";
+		$statsoutput = explode("\n", (string)shell_exec($command));
 
 		$hostname = $queue = "";
 		$hostnames = $queues = array();
@@ -1366,8 +1366,8 @@
 	/* ------- DisplayQstatJobs ------------------- */
 	/* -------------------------------------------- */
 	function DisplayQstatJobs() {
-		$command = "ssh " . $GLOBALS['cfg']['clustersubmithost'] . " qstat 2>&1";
-		$statsoutput = explode("\n", shell_exec($command));
+		$command = "ssh -- " . escapeshellarg($GLOBALS['cfg']['clustersubmithost'] ?? '') . " qstat 2>&1";
+		$statsoutput = explode("\n", (string)shell_exec($command));
 		?>
 		<div class="ui fluid basic segment" style="padding: 0;">
 			<div class="ui styled segment" style="font-family: monospace; white-space: pre; overflow-x: auto;"><?
@@ -1386,8 +1386,8 @@
 	/* ------- DisplayQstatUsage ------------------ */
 	/* -------------------------------------------- */
 	function DisplayQstatUsage() {
-		$command = "ssh " . $GLOBALS['cfg']['clustersubmithost'] . " qstat -f -u '*' 2>&1";
-		$statsoutput = explode("\n", shell_exec($command));
+		$command = "ssh -- " . escapeshellarg($GLOBALS['cfg']['clustersubmithost'] ?? '') . " qstat -f -u '*' 2>&1";
+		$statsoutput = explode("\n", (string)shell_exec($command));
 		?>
 		<div class="ui fluid basic segment" style="padding: 0;">
 			<div class="ui styled segment" style="font-family: monospace; white-space: pre; overflow-x: auto;"><?
@@ -1533,12 +1533,15 @@
 	/* -------------------------------------------- */
 	/* ------- SlurmSSH -------------------------- */
 	/* -------------------------------------------- */
+	/* runs a command on the cluster's submit host. The host and user are checked here as well as when they're
+	   saved (clustersettings.php), because older rows were saved without a check. Returns the error if invalid */
 	function SlurmSSH($cluster, $cmd) {
-		$user = $cluster['submithost_username'];
-		$host = $cluster['submit_hostname'];
+		$user = trim((string)($cluster['submithost_username'] ?? ''));
+		$host = trim((string)($cluster['submit_hostname'] ?? ''));
 		if ($user === '' || $host === '') return '';
-		$safecmd = escapeshellarg($cmd);
-		return shell_exec("ssh {$user}@{$host} {$safecmd} 2>&1");
+		$msg = ValidatePipelineClusterFields($host, $user, '', '');
+		if ($msg != '') return "$msg. Correct it on the Cluster settings page";
+		return shell_exec("ssh -- " . escapeshellarg("$user@$host") . " " . escapeshellarg($cmd) . " 2>&1");
 	}
 
 
