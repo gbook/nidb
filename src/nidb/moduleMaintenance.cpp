@@ -74,6 +74,25 @@ int moduleMaintenance::Run() {
         n->Log(QString("Error while cleaning exportdir [%1]. Cleaned %2 files and %3 bytes. Message [%4].").arg(n->cfg["exportdir"]).arg(numFiles).arg(numBytes).arg(m));
     }
 
+    /* clean exports in cfg[downloaddir] for 90 days old. Only names written by moduleExport are cleaned (package .sqrl files,
+       web zips, and NDA directories): the directory also holds public/ (published datasets), and files that admins copied in to
+       add to a dataset. requeststatus.php tells users about the 90 days, see ExportRetentionDays() in functions.php */
+    if (n->cfg["downloaddir"].trimmed() == "") {
+        n->Log("cfg[downloaddir] is blank. Skipping the cleanup of old downloads.");
+    }
+    else {
+        m.clear();
+        numFiles = 0;
+        numBytes = 0;
+        if (CleanPath(n->cfg["downloaddir"].trimmed(), 90, numFiles, numBytes, m, "NIDB-[0-9]+\\.zip|NiDB-Squirrel-[0-9]+(\\.sqrl|\\.zip)?|NiDB-NDA-[0-9]{14}")) {
+            n->Log(QString("Cleaned downloaddir [%1]. Cleaned %2 files and %3 bytes.").arg(n->cfg["downloaddir"]).arg(numFiles).arg(numBytes));
+        }
+        else {
+            keepLog = true;
+            n->Log(QString("Error while cleaning downloaddir [%1]. Cleaned %2 files and %3 bytes. Message [%4].").arg(n->cfg["downloaddir"]).arg(numFiles).arg(numBytes).arg(m));
+        }
+    }
+
     /* clean cfg[tmpdir] for 7 days old */
     m.clear();
     numFiles = 0;

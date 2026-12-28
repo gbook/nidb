@@ -4110,14 +4110,6 @@
 	
 		$username = $GLOBALS['username'];
 		
-		global $imgdata;
-		/* create the graphs for each pipeline group */
-		$sqlstring = "select distinct(pipeline_group) 'pipeline_group' from pipelines where pipeline_group <> ''";
-		$result = MySQLiQuery($sqlstring,__FILE__,__LINE__);
-		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-			$group = $row['pipeline_group'];
-			//$imgdata[$group] = CreatePipelineGraph($group);
-		}
 		list($myusage,$maxsize) = GetPipelineInfo(true);
 		
 		?>
@@ -4176,14 +4168,6 @@
 
 		$myuserid = (int)$GLOBALS['userid'];
 
-		global $imgdata;
-		/* create the graphs for each pipeline group */
-		$sqlstring = "select distinct(pipeline_group) 'pipeline_group' from pipelines where pipeline_group <> ''";
-		$result = MySQLiQuery($sqlstring,__FILE__,__LINE__);
-		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-			$group = $row['pipeline_group'];
-			//$imgdata[$group] = CreatePipelineGraph($group);
-		}
 		list($myusage,$maxsize) = GetPipelineInfo(false);
 		$allinfo = $GLOBALS['info'] ?? array();
 
@@ -4518,7 +4502,6 @@
 		$dispstatus = PipelineDisplayStatus($info);
 		$search = htmlspecialchars(strtolower(trim("{$info['title']} {$info['pipelinegroup']} {$info['creatorusername']} {$info['desc']}")));
 		
-		$imgdata = $GLOBALS['imgdata'];
 		?>
 		<tr style="color: <?=$fontcolor?>" data-rowkey="<?=$rowkey?>" data-pipelineid="<?=(int)$info['id']?>" data-ancestors="<?=implode(' ', $ancestors)?>" data-search="<?=$search?>">
 			<? if (($info['pipelinegroup'] == '') || ($level > 1)) { ?>
@@ -4742,125 +4725,6 @@
 		
 		//PrintVariable($myusage);
 		return array($myusage, $maxsize);
-	}
-
-
-	/* -------------------------------------------- */
-	/* ------- CreatePipelineGraph ---------------- */
-	/* -------------------------------------------- */
-	function CreatePipelineGraph($g) {
-		//return;
-		MarkTime("CreatePipelineGraph($g)");
-		$dotfile = tempnam("/tmp",'DOTDOT');
-		$pngfile = tempnam("/tmp",'DOTPNG');
-		
-		$d = array();
-		
-		$d[] = "digraph G {";
-		$sqlstring = "select * from pipelines where pipeline_group = ?";
-		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 's', $g);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$g]);
-		mysqli_stmt_close($stmt);
-		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-			$pipelinename = $row['pipeline_name'];
-			/* ints (intval-sanitized) - safe to inline */
-			$deps = implode(",", array_filter(array_map('intval', explode(",", (string)$row['pipeline_dependency']))));
-			$groupids = implode(",", array_filter(array_map('intval', explode(",", (string)$row['pipeline_groupid']))));
-			$projectids = $row['pipeline_projectid'];
-			
-			if ($deps != '') {
-				$sqlstringA = "select * from pipelines where pipeline_id in ($deps)";
-				$resultA = MySQLiQuery($sqlstringA,__FILE__,__LINE__);
-				while ($rowA = mysqli_fetch_array($resultA, MYSQLI_ASSOC)) {
-					$depname = $rowA['pipeline_name'];
-					$d[] = " \"$depname\" -> \"$pipelinename\";";
-				}
-			}
-			
-			if ($groupids != '') {
-				$sqlstringA = "select * from groups where group_id in ($groupids)";
-				$resultA = MySQLiQuery($sqlstringA,__FILE__,__LINE__);
-				while ($rowA = mysqli_fetch_array($resultA, MYSQLI_ASSOC)) {
-					$groupname = $rowA['group_name'];
-					$d[] = " \"$groupname\" -> \"$pipelinename\";";
-					$d[] = " \"$groupname\" [shape=box,style=filled,color=\"lightblue\"];";
-				}
-			}
-		}
-		$d[] = "}";
-		$d = array_unique($d);
-		$dot = implode("\n",$d);
-		file_put_contents($dotfile,$dot);
-		$systemstring = "dot -Tpng $dotfile -o $pngfile";
-		exec($systemstring);
-		//echo $dot;
-		$imdata = base64_encode(file_get_contents($pngfile));
-		return $imdata;
-	}
-
-	
-	/* -------------------------------------------- */
-	/* ------- GetClusterStats -------------------- */
-	/* -------------------------------------------- */
-	function GetClusterStats() {
-		//$statsoutput = explode("\n",shell_exec("ssh $pipeline_submithost qstat -f -u '*'"));
-		$statsoutput = explode("\n",shell_exec("ssh compute01 qstat -f -u '*'"));
-		
-		//PrintVariable($statsoutput);
-
-		$hostname = $queue = "";
-		$hostnames = $queues = array();
-
-		/* PHP 8: sort() on null is fatal - ensure these are always arrays */
-		$hostnames = array();
-		$queues = array();
-		foreach ($statsoutput as $line) {
-			$line = trim($line);
-			//echo $line;
-			if (!strstr($line,'------')) {
-				if (trim($line == "")) {
-					break;
-				}
-				if (strstr($line, 'queuename')) {
-					continue;
-				}
-
-				//echo "$line\n";
-				if (strstr($line, '@')) {
-					list($queuehost, $unk, $usage, $cpu, $arch) = preg_split('/\s+/', $line);
-					list($queue, $hostname) = explode('@',$queuehost);
-					//echo "[$usage]\n";
-					list($slotsres,$slotsused,$slotsavailable) = explode('/',$usage);
-					//echo "Queue: [$queue], Host: [$hostname], [$slotsused] of [$slotsavailable], CPU: [$cpu]\n";
-					$report[$hostname]['queues'][$queue] = null;
-					$report[$hostname]['cpu'] = $cpu;
-					$report[$hostname]['arch'] = $arch;
-					$report[$hostname]['queues'][$queue]['slotsused'] = $slotsused;
-					$report[$hostname]['queues'][$queue]['slotsavailable'] = $slotsavailable;
-					
-					if ( (!isset($hostnames)) || (!in_array($hostname, $hostnames)) ) {
-						$hostnames[] = $hostname;
-					}
-					if ( (!isset($queues)) || (!in_array($queue, $queues)) ) {
-						$queues[] = $queue;
-					}
-				}
-				else {
-					//echo "$line\n";
-					$report[$hostname]['queues'][$queue]['jobs'][] = $line;
-					$report[$hostname]['queues'][$queue]['slotsused'] = $slotsused;
-					$report[$hostname]['queues'][$queue]['slotsavailable'] = $slotsavailable;
-				}
-			}
-		}
-		//print_r($hostnames);
-		//print_r($queues);
-		//print_r($report);
-		sort($hostnames);
-		sort($queues);
-		
-		return array($statsoutput,$report,$queues,$hostnames);
 	}
 
 

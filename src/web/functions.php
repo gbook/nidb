@@ -3836,8 +3836,7 @@
 	/* ------- GetExportDir ----------------------- */
 	/* -------------------------------------------- */
 	/* the directory moduleExport writes an export's output to, chosen by destination and file type.
-	   [exportdir] holds temporary exports and is cleaned periodically by cron; [downloaddir] holds
-	   permanent downloads. Mirrors the table in moduleExport::ExportLocal(). Returns "" for
+	   Old exports are deleted from both, see ExportRetentionDays(). Mirrors the table in moduleExport::ExportLocal(). Returns "" for
 	   destinations whose output isn't in either directory (nfs, remotenidb, ...)
 	
 	     destinationtype   filetype   directory
@@ -3863,6 +3862,18 @@
 				return "";
 		}
 		return rtrim(trim($GLOBALS['cfg'][$key] ?? ''), "/");
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- ExportRetentionDays ---------------- */
+	/* -------------------------------------------- */
+	/* how many days an export's files are kept before the nightly maintenance module deletes them.
+	   Must match moduleMaintenance::Run(): [exportdir] 30 days, [downloaddir] 90 days */
+	function ExportRetentionDays($destinationtype, $filetype) {
+		if (($destinationtype == "ndar") || ($destinationtype == "ndarcsv") || (($destinationtype == "web") && ($filetype == "package")))
+			return 90;
+		return 30;
 	}
 
 

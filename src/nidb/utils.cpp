@@ -2206,9 +2206,10 @@ static void CountDeletable(const QString &p, qint64 &numFiles, qint64 &numBytes)
  * @param numFiles Receives the number of files (including symlinks) successfully deleted
  * @param numBytes Receives the total size in bytes of the regular files successfully deleted
  * @param m Messages
+ * @param nameRegex If not blank, only files/directories directly in path whose entire name matches this are cleaned
  * @return true if successful, false otherwise
  */
-bool CleanPath(const QString &path, int days, qint64 &numFiles, qint64 &numBytes, QString &m) {
+bool CleanPath(const QString &path, int days, qint64 &numFiles, qint64 &numBytes, QString &m, const QString &nameRegex) {
 
     m.clear();
     numFiles = 0;
@@ -2235,6 +2236,13 @@ bool CleanPath(const QString &path, int days, qint64 &numFiles, qint64 &numBytes
         return false;
     }
 
+    /* an invalid pattern must not fall through to cleaning everything */
+    QRegularExpression nameRE("\\A(?:" + nameRegex + ")\\z");
+    if (!nameRE.isValid()) {
+        m = "nameRegex [" + nameRegex + "] is invalid: " + nameRE.errorString();
+        return false;
+    }
+
     QDateTime cutoffDate = QDateTime::currentDateTime().addDays(-days);
     if (!cutoffDate.isValid()) {
         m = "cutoffdate was invalid";
@@ -2249,6 +2257,9 @@ bool CleanPath(const QString &path, int days, qint64 &numFiles, qint64 &numBytes
     while (it.hasNext()) {
         it.next();
         QFileInfo fileInfo = it.fileInfo();
+
+        if ((nameRegex != "") && !nameRE.match(fileInfo.fileName()).hasMatch())
+            continue;
 
         bool deleteIt(false);
         if (fileInfo.isSymLink()) {

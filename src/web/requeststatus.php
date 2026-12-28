@@ -393,6 +393,24 @@
 
 
 	/* --------------------------------------------------- */
+	/* ------- DisplayExportFileMissing ------------------ */
+	/* --------------------------------------------------- */
+	/* the text shown when a finished export's files are gone: expired if the export is old enough for the
+	   maintenance module to have deleted them. $row is the exports row */
+	function DisplayExportFileMissing($row) {
+		$days = ExportRetentionDays($row['destinationtype'] ?? '', $row['filetype'] ?? '');
+		$completed = strtotime((string)($row['completedate'] ?? ''));
+
+		if (($completed !== false) && ($completed > 0) && ($completed < strtotime("-$days days"))) {
+			?><span style="color: gray" title="Export files are deleted after <?=$days?> days. Resend the export to create them again">Expired</span><?
+		}
+		else {
+			?><span style="color: gray" title="The export file was not found. It may have been removed, or was never created">File not available</span><?
+		}
+	}
+
+
+	/* --------------------------------------------------- */
 	/* ------- DisplayExportOutput ----------------------- */
 	/* --------------------------------------------------- */
 	/* the 'Output' cell of the export list: download link, NDA location, etc */
@@ -418,7 +436,7 @@
 					?><span style="color: gray"><i class="spinner loading icon"></i> Zipping...</span><?
 				}
 				else {
-					?><span style="color: gray" title="The export file was not found. It may have been removed, or was never created">File not available</span><?
+					DisplayExportFileMissing($row);
 				}
 			}
 			else {
@@ -428,6 +446,9 @@
 		elseif (($destinationtype == "ndar") || ($destinationtype == "ndarcsv")) {
 			if (!$complete) {
 				?><span style="color: gray">Preparing NDA export...</span><?
+			}
+			elseif ((($row['exported_path'] ?? "") != "") && !file_exists($row['exported_path'])) {
+				DisplayExportFileMissing($row);
 			}
 			elseif (($row['exported_path'] ?? "") != "") {
 				?><span style="font-family: monospace; font-size: smaller; user-select: all">scp://<?=htmlspecialchars(gethostname())?><?=htmlspecialchars($row['exported_path'])?></span><?
@@ -583,7 +604,7 @@
 													?><i class="spinner loading icon"></i> Zipping download...<?
 												}
 												else {
-													?><span style="color: gray" title="The export file was not found. It may have been removed, or was never created">File not available</span><?
+													DisplayExportFileMissing($row);
 												}
 											}
 											else {

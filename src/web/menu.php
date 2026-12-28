@@ -348,7 +348,7 @@
 			  title   : 'title',
 			  url     : 'url'
 			},
-			minCharacters : 2
+			minCharacters : 3 /* must match SearchSubject() in ajaxapi.php */
 		  })
 		;
 	});

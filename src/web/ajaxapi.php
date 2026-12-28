@@ -526,28 +526,50 @@
 	/* -------------------------------------------- */
 	/* ------- SearchSubject ---------------------- */
 	/* -------------------------------------------- */
+	/* the menu's UID search. Any user can search all UIDs (by decision), but sex is only returned with View Data
+	   or View PHI on one of the subject's projects, and age (from the birth date) only with View PHI (N99).
+	   The minimum length must match minCharacters in menu.php */
 	function SearchSubject($searchuid) {
-		$searchuid = trim($searchuid);
+		$a = array('results' => array());
+		$searchuid = is_string($searchuid) ? trim($searchuid) : '';
+		if (strlen($searchuid) < 3) {
+			echo json_encode($a, JSON_FORCE_OBJECT);
+			return;
+		}
 
-		$search = '%' . $searchuid . '%';
-		$stmt = mysqli_prepare($GLOBALS['linki'], "select uid, subject_id, gender, year(birthdate) 'dobyear' from subjects where uid like ?");
+		/* % and _ are escaped, otherwise '%%%' would match every subject */
+		$search = '%' . addcslashes($searchuid, '\\%_') . '%';
+		$sqlstring = "select a.subject_id, a.uid, a.gender, year(a.birthdate) 'dobyear', group_concat(distinct b.project_id) 'projectids' from subjects a left join enrollment b on a.subject_id = b.subject_id where a.uid like ? group by a.subject_id, a.uid, a.gender, a.birthdate order by a.uid";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, 's', $search);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$search]);
+		$subjects = array();
+		$allprojectids = array();
 		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-			$uid = $row['uid'];
-			$id = $row['subject_id'];
-			$gender = $row['gender'];
-			$dobyear = $row['dobyear'];
-			
-			$age = date("Y") - $dobyear;
-			
-			$u['title'] = $uid;
-			$u['url'] = "subjects.php?subjectid=$id";
-			$u['description'] = "$gender - $age" . "yr";
-			
-			$a['results'][] = $u;
+			$row['projectids'] = array_filter(array_map('intval', explode(',', (string)$row['projectids'])));
+			foreach ($row['projectids'] as $pid) { $allprojectids[$pid] = $pid; }
+			$subjects[] = $row;
 		}
 		mysqli_stmt_close($stmt);
+
+		$isadmin = IsAdminUser();
+		$perms = (count($allprojectids) > 0) ? GetCurrentUserProjectPermissions(array_values($allprojectids)) : array();
+
+		foreach ($subjects as $row) {
+			$viewphi = $viewdata = $isadmin;
+			foreach ($row['projectids'] as $pid) {
+				if (GetPerm($perms, 'viewphi', $pid)) $viewphi = true;
+				if (GetPerm($perms, 'viewdata', $pid)) $viewdata = true;
+			}
+
+			$desc = array();
+			if (($viewphi || $viewdata) && (($row['gender'] ?? '') != ''))
+				$desc[] = $row['gender'];
+			if ($viewphi && ((int)$row['dobyear'] > 0))
+				$desc[] = ((int)date("Y") - (int)$row['dobyear']) . "yr";
+
+			$a['results'][] = array('title' => $row['uid'], 'url' => "subjects.php?subjectid=" . (int)$row['subject_id'], 'description' => implode(' - ', $desc));
+		}
 
 		echo json_encode($a, JSON_FORCE_OBJECT);
 	}
