@@ -36,22 +36,13 @@
 <body>
 	<div id="wrapper">
 <?
-	/* check if the .cfg file exists */
-	$setup = false;
-	if ( (!file_exists('nidb.cfg')) && (!file_exists('../nidb.cfg')) && (!file_exists('../programs/nidb.cfg')) && (!file_exists('/home/nidb/programs/nidb.cfg')) && (!file_exists('/nidb/programs/nidb.cfg')) && (!file_exists('/nidb/nidb.cfg')) && (!file_exists('/nidb/bin/nidb.cfg')) ) {
-		$setup = true;
-		$nologin = true;
-	}
-	
 	require "functions.php";
 	require "includes_php.php";
 	require "includes_html.php";
-	if (!$setup) {
-		require "menu.php";
-	}
+	require "menu.php";
 
-	/* check if they have permissions to this view page */
-	if (!isSiteAdmin() && !$setup) {
+	/* site admins only, always. A first install (no nidb.cfg yet) is done in setup.php, not here (P10) */
+	if (!isSiteAdmin()) {
 		Warning("You do not have permissions to view this page");
 		exit(0);
 	}

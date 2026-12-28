@@ -3201,6 +3201,10 @@ bool archiveIO::WriteSquirrel(qint64 exportid, QString name, QString desc, QStri
         /* create the squirrelSubject object */
         squirrelSubject sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
         sqrlSubject.AlternateIDs.append(subj.GetAllAlternateIDs());
+        /* DOB, ethnicity, and race are PHI. Exports only require View Data, and this also builds public dataset downloads */
+        sqrlSubject.DateOfBirth = "";
+        sqrlSubject.Ethnicity1 = "";
+        sqrlSubject.Ethnicity2 = "";
         sqrlSubject.Store();
         qint64 squirrelSubjectRowID = sqrlSubject.GetObjectID();
 
@@ -3774,7 +3778,10 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
             /* ... create subject if necessary */
             sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
             //sqrlSubject.AlternateIDs.append(subj.GetAllAlternateIDs());
+            /* DOB, ethnicity, and race are PHI, and packages only require View Data */
             sqrlSubject.DateOfBirth = "";
+            sqrlSubject.Ethnicity1 = "";
+            sqrlSubject.Ethnicity2 = "";
             sqrlSubject.ID = subjectID;
             sqrlSubject.Store();
             sqrlSubjectRowID = sqrlSubject.GetObjectID();
@@ -3867,7 +3874,10 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
             /* ... create subject if necessary */
             sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
             //sqrlSubject.AlternateIDs.append(subj.GetAllAlternateIDs());
+            /* DOB, ethnicity, and race are PHI, and packages only require View Data */
             sqrlSubject.DateOfBirth = "";
+            sqrlSubject.Ethnicity1 = "";
+            sqrlSubject.Ethnicity2 = "";
             sqrlSubject.ID = subjectID;
             sqrlSubject.Store();
             sqrlSubjectRowID = sqrlSubject.GetObjectID();
@@ -3931,7 +3941,10 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
             /* ... create subject if necessary */
             sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
             sqrlSubject.ID = subjectID;
+            /* DOB, ethnicity, and race are PHI, and packages only require View Data */
             sqrlSubject.DateOfBirth = "";
+            sqrlSubject.Ethnicity1 = "";
+            sqrlSubject.Ethnicity2 = "";
             sqrlSubject.EnrollmentGroup = enroll.enrollmentGroup();
             sqrlSubject.EnrollmentStatus = enroll.enrollmentStatus();
             sqrlSubject.Store();
@@ -3982,7 +3995,10 @@ bool archiveIO::WriteExportPackage(qint64 exportid, QString zipfilepath, QString
             /* ... create subject if necessary */
             sqrlSubject = subj.GetSquirrelObject(sqrl.GetDatabaseUUID());
             //sqrlSubject.AlternateIDs.append(subj.GetAllAlternateIDs());
+            /* DOB, ethnicity, and race are PHI, and packages only require View Data */
             sqrlSubject.DateOfBirth = "";
+            sqrlSubject.Ethnicity1 = "";
+            sqrlSubject.Ethnicity2 = "";
             sqrlSubject.EnrollmentGroup = enroll.enrollmentGroup();
             sqrlSubject.EnrollmentStatus = enroll.enrollmentStatus();
             sqrlSubject.ID = subjectID;

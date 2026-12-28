@@ -90,9 +90,13 @@
 		if (trim($ip) == $_SERVER['REMOTE_ADDR'])
 			$valid = true;
 	}
+	/* a logged-in site admin can run setup from any IP. The IP list above still works when the database or
+	   logins are broken, such as partway through an upgrade */
+	if (!$valid && $cfgexists)
+		$valid = IsSetupSiteAdmin($cfg);
 	if (!$valid) {
 		echo "<br><br>";
-		Notice("<b>You are not allowed to access this page.</b> Setup/upgrade functionality is only available to localhost and specified IP addresses. Your IP is " . $_SERVER['REMOTE_ADDR']);
+		Notice("<b>You are not allowed to access this page.</b> Setup/upgrade functionality is only available to localhost, specified IP addresses, and site admins who are <a href=\"login.php\">logged in</a>. Your IP is " . $_SERVER['REMOTE_ADDR']);
 		exit(0);
 	}
 	
@@ -298,6 +302,45 @@
 	
 	
 	/* ------------------------------------ functions ------------------------------------ */
+
+
+	/* -------------------------------------------- */
+	/* ------- IsSetupSiteAdmin ------------------- */
+	/* -------------------------------------------- */
+	/* Is this session logged in as an active site admin? setup.php doesn't load includes_php.php (the database
+	   may not work yet), so this checks the account itself, on its own connection. Any database problem means
+	   false, with no output. Selects * because the users table may still have an older schema */
+	function IsSetupSiteAdmin($cfg) {
+		$username = (string)($_SESSION['username'] ?? '');
+		if ((($_SESSION['validlogin'] ?? '') !== "true") || (($_SESSION['userid'] ?? '') == '') || (trim($username) == ''))
+			return false;
+
+		$row = null;
+		mysqli_report(MYSQLI_REPORT_OFF);
+		try {
+			$link = @mysqli_connect((string)($cfg['mysqlhost'] ?? ''), (string)($cfg['mysqluser'] ?? ''), (string)($cfg['mysqlpassword'] ?? ''), (string)($cfg['mysqldatabase'] ?? ''));
+			if (!$link)
+				return false;
+			$stmt = mysqli_prepare($link, "select * from users where username = ?");
+			if ($stmt) {
+				mysqli_stmt_bind_param($stmt, 's', $username);
+				if (mysqli_stmt_execute($stmt)) {
+					$result = mysqli_stmt_get_result($stmt);
+					$row = ($result) ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+				}
+				mysqli_stmt_close($stmt);
+			}
+			mysqli_close($link);
+		}
+		catch (Throwable $e) {
+			return false;
+		}
+
+		/* same checks as includes_php.php: enabled, not deleted, and the password hasn't changed since login */
+		if (!$row || (SessionAccountError($row) != ""))
+			return false;
+		return ((int)($row['user_issiteadmin'] ?? 0) == 1);
+	}
 
 
 	/* -------------------------------------------- */
