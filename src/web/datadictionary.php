@@ -95,16 +95,11 @@
 	/* -------------------------------------------- */
 	/* ------- Data dictionary types -------------- */
 	/* -------------------------------------------- */
-	/* data_dictionary.datadict_type is enum('drug','vital','measure','other'), the old names for
-	   interventions and observations. The page uses the current names and maps them when saving and
-	   reading. Returns '' for an unknown type */
-	function DataDictTypeToDB($type) {
-		$map = array('observation' => 'measure', 'intervention' => 'drug', 'vital' => 'vital', 'other' => 'other');
+	/* returns a valid data_dictionary.datadict_type for $type, or '' if it's unknown. Vitals are
+	   stored as observations */
+	function DataDictType($type) {
+		$map = array('observation' => 'observation', 'vital' => 'observation', 'intervention' => 'intervention', 'other' => 'other');
 		return $map[strtolower(trim((string)$type))] ?? '';
-	}
-	function DataDictTypeFromDB($dbtype) {
-		$map = array('measure' => 'observation', 'drug' => 'intervention', 'vital' => 'vital', 'other' => 'other');
-		return $map[(string)$dbtype] ?? '';
 	}
 
 
@@ -112,41 +107,21 @@
 	/* ------- SaveVariable ----------------------- */
 	/* -------------------------------------------- */
 	/* adds a variable to the project's data dictionary, or updates it if the project already has a
-	   variable with that name (there is no unique key on project/name, so this checks first). The value
+	   variable with that name (project_id + datadict_varname is a unique key). The value
 	   key is only changed when $setvaluekey is true. Returns false if the name or type is invalid */
 	function SaveVariable($projectid, $varname, $type, $desc, $valuekey = null, $setvaluekey = false) {
 		$projectid = (int)$projectid;
 		$varname = trim((string)$varname);
 		$desc = trim((string)$desc);
-		$dbtype = DataDictTypeToDB($type);
+		$dbtype = DataDictType($type);
 		if (($varname == "") || ($dbtype == ""))
 			return false;
 
-		$sqlstring = "select datadict_id from data_dictionary where project_id = ? and datadict_varname = ? order by datadict_id limit 1";
-		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-		mysqli_stmt_bind_param($stmt, 'is', $projectid, $varname);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$projectid, $varname]);
-		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
-		mysqli_stmt_close($stmt);
-
-		if ($row) {
-			$datadictid = (int)$row['datadict_id'];
-			if ($setvaluekey) {
-				$sqlstring = "update data_dictionary set datadict_type = ?, datadict_desc = ?, datadict_valuekey = ? where datadict_id = ?";
-				$params = [$dbtype, $desc, $valuekey, $datadictid];
-				$types = 'sssi';
-			}
-			else {
-				$sqlstring = "update data_dictionary set datadict_type = ?, datadict_desc = ? where datadict_id = ?";
-				$params = [$dbtype, $desc, $datadictid];
-				$types = 'ssi';
-			}
-		}
-		else {
-			$sqlstring = "insert into data_dictionary (datadict_type, project_id, datadict_varname, datadict_desc, datadict_valuekey) values (?, ?, ?, ?, ?)";
-			$params = [$dbtype, $projectid, $varname, $desc, ($setvaluekey ? $valuekey : null)];
-			$types = 'sisss';
-		}
+		$sqlstring = "insert into data_dictionary (datadict_type, project_id, datadict_varname, datadict_desc, datadict_valuekey) values (?, ?, ?, ?, ?) on duplicate key update datadict_type = values(datadict_type), datadict_desc = values(datadict_desc)";
+		if ($setvaluekey)
+			$sqlstring .= ", datadict_valuekey = values(datadict_valuekey)";
+		$params = [$dbtype, $projectid, $varname, $desc, ($setvaluekey ? $valuekey : null)];
+		$types = 'sisss';
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, $types, ...$params);
 		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
@@ -196,7 +171,7 @@
 				continue;
 			}
 
-			$dbtype = DataDictTypeToDB($type);
+			$dbtype = DataDictType($type);
 			if ($dbtype == "") continue;
 			$desc = trim((string)($descs[$id] ?? ''));
 			$sqlstring = "update data_dictionary set datadict_desc = ?, datadict_type = ? where datadict_id = ? and project_id = ?";
@@ -249,7 +224,7 @@
 			$varkey = trim((string)($row['valuekey'] ?? ''));
 
 			if ($varname == "") { $problems[] = "Line $line: variablename was blank"; continue; }
-			if (DataDictTypeToDB($vartype) == "") { $problems[] = "Line $line: type must be observation or intervention"; continue; }
+			if (DataDictType($vartype) == "") { $problems[] = "Line $line: type must be observation or intervention"; continue; }
 			if ($vardesc == "") $problems[] = "Line $line: description was blank";
 
 			if (SaveVariable($projectid, $varname, $vartype, $vardesc, ($varkey == "") ? null : $varkey, true))
@@ -307,8 +282,7 @@
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$projectid]);
 		while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
 			$name = (string)$row['datadict_varname'];
-			if (isset($datadictitems[$name])) continue;   /* older duplicates of the same name: show the first */
-			$datadictitems[$name] = array('id' => (int)$row['datadict_id'], 'type' => DataDictTypeFromDB($row['datadict_type']), 'desc' => (string)$row['datadict_desc']);
+			$datadictitems[$name] = array('id' => (int)$row['datadict_id'], 'type' => (string)$row['datadict_type'], 'desc' => (string)$row['datadict_desc']);
 		}
 		mysqli_stmt_close($stmt);
 
@@ -316,9 +290,11 @@
 		$obscounts = GetNameCounts("select a.observation_name name, count(*) cnt from observations a join enrollment b on a.enrollment_id = b.enrollment_id where b.project_id = ? group by a.observation_name", $projectid);
 		$intcounts = GetNameCounts("select a.intervention_name name, count(*) cnt from interventions a join enrollment b on a.enrollment_id = b.enrollment_id where b.project_id = ? group by a.intervention_name", $projectid);
 		$vitalcounts = DatabaseTableExists("vitals") ? GetNameCounts("select c.vital_name name, count(*) cnt from vitals a join enrollment b on a.enrollment_id = b.enrollment_id join vitalnames c on a.vitalname_id = c.vitalname_id where b.project_id = ? group by c.vital_name", $projectid) : array();
-		$kinds = array('observation' => $obscounts, 'intervention' => $intcounts, 'vital' => $vitalcounts);
+		foreach ($vitalcounts as $name => $cnt)   /* vitals count as observations */
+			$obscounts[$name] = ($obscounts[$name] ?? 0) + $cnt;
+		$kinds = array('observation' => $obscounts, 'intervention' => $intcounts);
 
-		$typelabels = array('observation' => 'Observation', 'vital' => 'Vital', 'intervention' => 'Intervention', 'other' => 'Other');
+		$typelabels = array('observation' => 'Observation', 'intervention' => 'Intervention', 'other' => 'Other');
 
 		/* start the table */
 		StartHTMLTable(array("Variable", "Type", "Description", "Count", "Issues", ($canedit ? "Delete" : ""), ""), "ui table", "datadictionarytable");

@@ -1314,6 +1314,83 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- PrepareSchemaChanges --------------- */
+	/* -------------------------------------------- */
+	/* Changes that UpgradeDatabase() can't make correctly by comparing columns and index names. Each
+	 * one checks whether it's still needed, so running the upgrade again does nothing.
+	 *
+	 * Returns a list of errors. If there are any, the schema must not be applied. */
+	function PrepareSchemaChanges($linki, $database, $debug) {
+
+		/* data_dictionary.datadict_type: convert the old type names before the column is changed, otherwise
+		   they become blank. The enum is widened here, and the schema then narrows it to the new names */
+		$sqlstring = "select column_type from information_schema.columns where table_schema = ? and table_name = 'data_dictionary' and column_name = 'datadict_type'";
+		$stmt = mysqli_prepare($linki, $sqlstring);
+		mysqli_stmt_bind_param($stmt, 's', $database);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$database]);
+		$row = $result ? mysqli_fetch_row($result) : null;
+		mysqli_stmt_close($stmt);
+		if (preg_match("/'(drug|vital|measure)'/", (string)($row[0] ?? ''))) {
+			echo "Converting old variable types in <tt class='e'>data_dictionary</tt><br>";
+			$sqls = array(
+				"alter table `data_dictionary` modify `datadict_type` enum('drug','vital','measure','other','intervention','observation') not null",
+				"update `data_dictionary` set `datadict_type` = 'intervention' where `datadict_type` = 'drug'",
+				"update `data_dictionary` set `datadict_type` = 'observation' where `datadict_type` in ('vital','measure')",
+			);
+			foreach ($sqls as $sql) {
+				$e = SQLQuery($sql, $debug, __FILE__, __LINE__);
+				if ($e != "")
+					return array($e);
+			}
+		}
+
+		/* mr_scanparams.protocol_name: this unique key now includes project_id. An existing key with the same
+		   name is never changed, so drop the old one and let the schema create it again */
+		$sqlstring = "select count(*), sum(column_name = 'project_id') from information_schema.statistics where table_schema = ? and table_name = 'mr_scanparams' and index_name = 'protocol_name'";
+		$stmt = mysqli_prepare($linki, $sqlstring);
+		mysqli_stmt_bind_param($stmt, 's', $database);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$database]);
+		$row = $result ? mysqli_fetch_row($result) : null;
+		mysqli_stmt_close($stmt);
+		if (((int)($row[0] ?? 0) > 0) && ((int)($row[1] ?? 0) == 0)) {
+			echo "Replacing the unique key on <tt class='e'>mr_scanparams</tt><br>";
+			$e = SQLQuery("alter table `mr_scanparams` drop index `protocol_name`", $debug, __FILE__, __LINE__);
+			if ($e != "")
+				return array($e);
+		}
+
+		/* new unique keys: adding one deletes duplicate rows, keeping the oldest. List them first */
+		$uniquekeys = array(
+			'data_dictionary' => array('datadict_id', array('project_id', 'datadict_varname')),
+			'storage_tiers'   => array('storagetier_id', array('storage_configname')),
+		);
+		foreach ($uniquekeys as $table => list($idcol, $cols)) {
+			$sqlstring = "select table_name from information_schema.tables where table_schema = ? and table_name = ?";
+			$stmt = mysqli_prepare($linki, $sqlstring);
+			mysqli_stmt_bind_param($stmt, 'ss', $database, $table);
+			$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$database, $table]);
+			$exists = ($result && (mysqli_num_rows($result) > 0));
+			mysqli_stmt_close($stmt);
+			if (!$exists) continue;
+
+			/* identifiers come from the list above, not from user input. NULLs are never duplicates */
+			$collist = "`" . implode("`, `", $cols) . "`";
+			$notnull = "`" . implode("` is not null and `", $cols) . "` is not null";
+			$result = MySQLiQuery("select $collist, group_concat(`$idcol` order by `$idcol`) ids from `$table` where $notnull group by $collist having count(*) > 1", __FILE__, __LINE__, true);
+			if (is_array($result))
+				return array($result['errormsg'] . " (" . $result['sql'] . ")");
+			while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+				$ids = explode(",", $row['ids']);
+				$keep = array_shift($ids);
+				unset($row['ids']);
+				echo "<span class='ui orange text'>Duplicate rows in <tt>$table</tt> for [" . htmlspecialchars(implode(", ", $row)) . "]: keeping $idcol $keep, " . ($debug ? "would delete " : "deleting ") . implode(", ", $ids) . "</span><br>";
+			}
+		}
+		return array();
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- UpgradeDatabase -------------------- */
 	/* -------------------------------------------- */
 	function UpgradeDatabase($linki, $database, $sqlfile, $rowlimit, $debug, $renameorphans) {
@@ -1358,6 +1435,13 @@
 		   off for every connection to the server until MariaDB restarts */
 		$sqlstring = "SET SESSION sql_mode = ''";
 		$result = MySQLiQuery($sqlstring, __FILE__, __LINE__, true);
+
+		/* convert old values and drop outdated keys before the schema is applied */
+		$prepareerr = PrepareSchemaChanges($linki, $database, $debug);
+		if (count($prepareerr) > 0) {
+			echo "<b>Upgrade stopped before the schema was applied</b><br></div>";
+			return array(array(), $prepareerr);
+		}
 
 		/* load the file, loop through the lines */
 		$lines = file($sqlfile);

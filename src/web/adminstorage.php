@@ -105,7 +105,7 @@
 			mysqli_stmt_close($stmt);
 
 			if (!$exists) {
-				$sqlstring = "insert into storage_tiers (storage_configname, storage_type, storage_path, storage_capacity) values (?, 'nfs', ?, 0)";
+				$sqlstring = "insert ignore into storage_tiers (storage_configname, storage_type, storage_path, storage_capacity) values (?, 'nfs', ?, 0)";
 				$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 				mysqli_stmt_bind_param($stmt, 'ss', $configname, $configpath);
 				$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$configname, $configpath]);

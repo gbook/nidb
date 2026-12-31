@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost
--- Generation Time: Dec 27, 2026 at 08:46 PM
+-- Generation Time: Dec 31, 2026 at 04:14 PM
 -- Server version: 10.5.29-MariaDB
 -- PHP Version: 8.3.33
 
@@ -739,7 +739,7 @@ CREATE TABLE `dataset_requests` (
 
 CREATE TABLE `data_dictionary` (
   `datadict_id` int(11) NOT NULL,
-  `datadict_type` enum('drug','vital','measure','other') NOT NULL,
+  `datadict_type` enum('intervention','observation','other') NOT NULL,
   `project_id` int(11) DEFAULT NULL,
   `datadict_varname` varchar(255) DEFAULT NULL,
   `datadict_desc` varchar(255) DEFAULT NULL,
@@ -4135,7 +4135,8 @@ ALTER TABLE `dataset_requests`
 -- Indexes for table `data_dictionary`
 --
 ALTER TABLE `data_dictionary`
-  ADD PRIMARY KEY (`datadict_id`);
+  ADD PRIMARY KEY (`datadict_id`),
+  ADD UNIQUE KEY `project_id` (`project_id`,`datadict_varname`);
 
 --
 -- Indexes for table `data_requests`
@@ -4524,7 +4525,7 @@ ALTER TABLE `mr_qcparams`
 --
 ALTER TABLE `mr_scanparams`
   ADD PRIMARY KEY (`mrscanparam_id`),
-  ADD UNIQUE KEY `protocol_name` (`protocol_name`,`sequence_name`,`tr_min`,`tr_max`,`te_min`,`te_max`,`ti_min`,`ti_max`,`flip_min`,`flip_max`,`xdim_min`,`xdim_max`,`ydim_min`,`ydim_max`,`zdim_min`,`zdim_max`,`tdim_min`,`tdim_max`,`slicethickness_min`,`slicethickness_max`,`slicespacing_min`,`slicespacing_max`,`bandwidth_min`,`bandwidth_max`);
+  ADD UNIQUE KEY `protocol_name` (`protocol_name`,`sequence_name`,`tr_min`,`tr_max`,`te_min`,`te_max`,`ti_min`,`ti_max`,`flip_min`,`flip_max`,`xdim_min`,`xdim_max`,`ydim_min`,`ydim_max`,`zdim_min`,`zdim_max`,`tdim_min`,`tdim_max`,`slicethickness_min`,`slicethickness_max`,`slicespacing_min`,`slicespacing_max`,`bandwidth_min`,`bandwidth_max`,`project_id`) USING BTREE;
 
 --
 -- Indexes for table `mr_series`
@@ -4998,7 +4999,8 @@ ALTER TABLE `sr_series`
 -- Indexes for table `storage_tiers`
 --
 ALTER TABLE `storage_tiers`
-  ADD PRIMARY KEY (`storagetier_id`);
+  ADD PRIMARY KEY (`storagetier_id`),
+  ADD UNIQUE KEY `storage_configname` (`storage_configname`);
 
 --
 -- Indexes for table `studies`
