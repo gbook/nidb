@@ -636,7 +636,7 @@
 				var hostname = document.getElementById("clustersubmithost").value;
 				var clustertype = document.getElementById("clustertype").value;
 				var submithostuser = document.getElementById("clustersubmithostuser").value;
-				xhttp.open("GET", "ajaxapi.php?action=checksgehost&hostname=" + hostname + "&clustertype=" + clustertype + "&submithostuser=" + submithostuser, true);
+				xhttp.open("GET", "ajaxapi.php?action=checksgehost&hostname=" + encodeURIComponent(hostname) + "&clustertype=" + encodeURIComponent(clustertype) + "&submithostuser=" + encodeURIComponent(submithostuser), true);
 				xhttp.send();
 			}
 		</script>

@@ -578,54 +578,54 @@
 	/* -------------------------------------------- */
 	/* ------- CheckSGESubmitStatus --------------- */
 	/* -------------------------------------------- */
+	/* checks that the web server can ssh to a cluster's submit host and find its submit command. Echoes
+	   "1" if so, otherwise the reason (plain text; the callers put it in the page as HTML) */
 	function CheckSGESubmitStatus($hostname, $clustertype, $submithostuser) {
-		
-		$hostname = trim($hostname);
-		$hostname = preg_replace("/[^A-Za-z0-9 ]/", '', $hostname);
-		$clustertype = trim($clustertype);
-		$clustertype = preg_replace("/[^A-Za-z0-9 ]/", '', $clustertype);
-		$submithostuser = trim($submithostuser);
-		$submithostuser = preg_replace("/[^A-Za-z0-9 ]/", '', $submithostuser);
+		$hostname = trim((string)$hostname);
+		$clustertype = trim((string)$clustertype);
+		$submithostuser = trim((string)$submithostuser);
 
 		if ($hostname == "") {
 			echo "Hostname is blank";
-			return false;
+			return;
 		}
 		if ($clustertype == "") {
 			echo "Cluster type is blank";
-			return false;
+			return;
 		}
 		if ($submithostuser == "") {
 			echo "Submit host username is blank";
-			return false;
+			return;
 		}
-		
-		if ($clustertype == "slurm") {
-			exec("ssh $submithostuser@'$hostname' which sbatch", $output, $result);
-			$clustercommand = "sbatch";
+		/* the same rules as when the cluster or pipeline is saved */
+		$msg = ValidatePipelineClusterFields($hostname, $submithostuser, '', '');
+		if ($msg != "") {
+			echo $msg;
+			return;
 		}
-		else {
-			exec("ssh $submithostuser@'$hostname' which qsub", $output, $result);
-			$clustercommand = "qsub";
-		}
-		
-		if ($result == 0) {
-			/* success */
-			echo "1";
-			print_r($output);
-		}
-		else {
-			/* error */
-			//echo "0";
 
-			exec("ping -c 1 '$hostname'", $output, $result);
-			
-			if ($result != 0)
-				echo "Host [$hostname] is not reachable";
-			else
-				echo "Cannot ssh, or cannot find $clustercommand";
+		$clustercommand = ($clustertype == "slurm") ? "sbatch" : "qsub";
+
+		/* BatchMode: fail instead of waiting for a password */
+		$output = array();
+		exec("ssh -o BatchMode=yes -o ConnectTimeout=5 -- " . escapeshellarg("$submithostuser@$hostname") . " which $clustercommand 2>&1", $output, $result);
+		if ($result == 0) {
+			echo "1";
+			return;
 		}
+		/* ssh returns 255 for its own errors, otherwise the exit code of the remote command */
+		if ($result != 255) {
+			echo "Cannot find $clustercommand";
+			return;
+		}
+
+		exec("ping -c 1 -W 2 -- " . escapeshellarg($hostname) . " 2>&1", $output, $result);
+		if ($result != 0)
+			echo "Host [$hostname] is not reachable";
+		else
+			echo "Cannot ssh";
 	}
+
 
 	
 	/* -------------------------------------------- */

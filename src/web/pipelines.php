@@ -1960,7 +1960,7 @@
 				var hostname = document.getElementById("pipelinesubmithost").value;
 				var clustertype = document.getElementById("pipelineclustertype").value;
 				var submithostuser = document.getElementById("pipelinesubmithostuser").value;
-				xhttp.open("GET", "ajaxapi.php?action=checksgehost&hostname=" + hostname + "&clustertype=" + clustertype + "&submithostuser=" + submithostuser, true);
+				xhttp.open("GET", "ajaxapi.php?action=checksgehost&hostname=" + encodeURIComponent(hostname) + "&clustertype=" + encodeURIComponent(clustertype) + "&submithostuser=" + encodeURIComponent(submithostuser), true);
 				xhttp.send();
 			}
 		</script>
