@@ -860,7 +860,7 @@
 		}
 		else {
 			$enrollmentid = (int)$row['enrollment_id'];
-			$sqlstring = "update enrollment set enroll_enddate = '0000-00-00 00:00:00' where enrollment_id = ?";
+			$sqlstring = "update enrollment set enroll_enddate = NULL where enrollment_id = ?";
 			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 			mysqli_stmt_bind_param($stmt, 'i', $enrollmentid);
 			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$enrollmentid]);
