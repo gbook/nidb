@@ -1391,6 +1391,19 @@
 
 
 	/* -------------------------------------------- */
+	/* ------- SkipExistingIndexes ---------------- */
+	/* -------------------------------------------- */
+	/* changes an ALTER TABLE statement from the schema file so that indexes and foreign keys which
+	   already exist are skipped, instead of being reported as errors */
+	function SkipExistingIndexes($sql) {
+		return str_replace(
+			array("ALTER TABLE", "ADD UNIQUE KEY", "ADD PRIMARY KEY", "ADD FULLTEXT KEY", "ADD KEY", "FOREIGN KEY ("),
+			array("ALTER IGNORE TABLE", "ADD UNIQUE KEY IF NOT EXISTS", "ADD PRIMARY KEY IF NOT EXISTS", "ADD FULLTEXT KEY IF NOT EXISTS", "ADD KEY IF NOT EXISTS", "FOREIGN KEY IF NOT EXISTS ("),
+			$sql);
+	}
+
+
+	/* -------------------------------------------- */
 	/* ------- UpgradeDatabase -------------------- */
 	/* -------------------------------------------- */
 	function UpgradeDatabase($linki, $database, $sqlfile, $rowlimit, $debug, $renameorphans) {
@@ -1647,10 +1660,7 @@
 				/* if we're here, we may be finishing an index and starting a new one, so create the previous index if there is one */
 				if ($createindex != "") {
 					
-					$createindex = str_replace("ALTER TABLE", "ALTER IGNORE TABLE", $createindex);
-					$createindex = str_replace("ADD UNIQUE KEY", "ADD UNIQUE KEY IF NOT EXISTS", $createindex);
-					$createindex = str_replace("ADD PRIMARY KEY", "ADD PRIMARY KEY IF NOT EXISTS", $createindex);
-					$createindex = str_replace("ADD KEY", "ADD KEY IF NOT EXISTS", $createindex);
+					$createindex = SkipExistingIndexes($createindex);
 					
 					/* run the create index */
 					//echo "<tt span style='font-size: smaller;'><pre>$createindex</pre></tt>";
@@ -1677,10 +1687,7 @@
 			
 			/* this is the end of the file. If there are any indexes/autoincrements to create, create them now */
 			if (($lastline) && ($createindex != "")) {
-				$createindex = str_replace("ALTER TABLE", "ALTER IGNORE TABLE", $createindex);
-				$createindex = str_replace("ADD UNIQUE KEY", "ADD UNIQUE KEY IF NOT EXISTS", $createindex);
-				$createindex = str_replace("ADD PRIMARY KEY", "ADD PRIMARY KEY IF NOT EXISTS", $createindex);
-				$createindex = str_replace("ADD KEY", "ADD KEY IF NOT EXISTS", $createindex);
+				$createindex = SkipExistingIndexes($createindex);
 				
 				//echo "<tt span style='font-size: smaller;'><pre>$createindex</pre></tt>";
 				$err[] = SQLQuery($createindex, $debug, __FILE__, __LINE__);

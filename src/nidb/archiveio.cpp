@@ -1740,8 +1740,11 @@ bool archiveIO::ArchiveEEGSeries(int importRowID, QString file) {
     AppendUploadLog(QString("Before fixing: PatientID [%1], StudyDateTime [%2], SeriesDateTime [%3], SeriesDescription [%4], OperatorsName [%5], SeriesNumber [%6], FileNumber [%7]").arg(PatientID).arg(StudyDateTime).arg(SeriesDateTime).arg(SeriesDescription).arg(OperatorsName).arg(SeriesNumber).arg(FileNumber));
 
     /* check if anything is still funny */
-    if (StudyDateTime == "") StudyDateTime = "0000-00-00 00:00:00";
-    if (SeriesDateTime == "") SeriesDateTime = "0000-00-00 00:00:00";
+    /* an unknown date is stored as NULL */
+    QVariant studyDateTimeValue(QMetaType::fromType<QString>());
+    QVariant seriesDateTimeValue(QMetaType::fromType<QString>());
+    if (StudyDateTime != "") studyDateTimeValue = StudyDateTime;
+    if (SeriesDateTime != "") seriesDateTimeValue = SeriesDateTime;
     if (SeriesDescription == "") SeriesDescription = "Unknown";
     if (ProtocolName == "") ProtocolName = "Unknown";
     if (OperatorsName == "") OperatorsName = "Unknown";
@@ -1828,8 +1831,11 @@ bool archiveIO::ArchiveEEGSeries(int importRowID, QString file) {
     // now determine if this study exists or not...
     // basically check for a unique studydatetime, modality, and site (StationName), because we already know this subject/project/etc is unique
     // also checks the accession number against the study_num to see if this study was pre-registered
-    q2.prepare("select study_id, study_num from studies where enrollment_id = :enrollmentRowID and (study_datetime = '" + StudyDateTime + "' and study_modality = :Modality and study_site = :StationName)");
+    // an unknown date matches NULL, or the zero date that older versions stored (year 0)
+    QString studyDateMatch = (StudyDateTime == "") ? "(study_datetime is null or year(study_datetime) = 0)" : "study_datetime = :StudyDateTime";
+    q2.prepare("select study_id, study_num from studies where enrollment_id = :enrollmentRowID and (" + studyDateMatch + " and study_modality = :Modality and study_site = :StationName)");
     q2.bindValue(":enrollmentRowID", enrollmentRowID);
+    if (StudyDateTime != "") q2.bindValue(":StudyDateTime", StudyDateTime);
     q2.bindValue(":Modality", Modality);
     q2.bindValue(":StationName", StationName);
     n->SQLQuery(q2, __FUNCTION__, __FILE__, __LINE__);
@@ -1839,7 +1845,8 @@ bool archiveIO::ArchiveEEGSeries(int importRowID, QString file) {
         studynum =  q2.value("study_num").toInt();
 
         QSqlQuery q3;
-        q3.prepare("update studies set study_modality = :Modality, study_datetime = '" + StudyDateTime + "', study_desc = :StudyDescription, study_operator = :OperatorsName, study_performingphysician = :PerformingPhysiciansName, study_site = :StationName, study_institution = :Institution, study_status = 'complete' where study_id = :studyRowID");
+        q3.prepare("update studies set study_modality = :Modality, study_datetime = :StudyDateTime, study_desc = :StudyDescription, study_operator = :OperatorsName, study_performingphysician = :PerformingPhysiciansName, study_site = :StationName, study_institution = :Institution, study_status = 'complete' where study_id = :studyRowID");
+        q3.bindValue(":StudyDateTime", studyDateTimeValue);
         q3.bindValue(":Modality", Modality);
         q3.bindValue(":StudyDescription", StudyDescription);
         q3.bindValue(":OperatorsName", OperatorsName);
@@ -1860,7 +1867,8 @@ bool archiveIO::ArchiveEEGSeries(int importRowID, QString file) {
             studynum = q3.value("study_num").toInt() + 1;
         }
 
-        q3.prepare("insert into studies (enrollment_id, study_num, study_alternateid, study_modality, study_datetime, study_desc, study_operator, study_performingphysician, study_site, study_institution, study_status, study_createdby, study_createdate) values (:enrollmentRowID, :studynum, :PatientID, :Modality, '"+StudyDateTime+"', :StudyDescription, :OperatorsName, :PerformingPhysiciansName, :StationName, :Institution, 'complete', 'import', now())");
+        q3.prepare("insert into studies (enrollment_id, study_num, study_alternateid, study_modality, study_datetime, study_desc, study_operator, study_performingphysician, study_site, study_institution, study_status, study_createdby, study_createdate) values (:enrollmentRowID, :studynum, :PatientID, :Modality, :StudyDateTime, :StudyDescription, :OperatorsName, :PerformingPhysiciansName, :StationName, :Institution, 'complete', 'import', now())");
+        q3.bindValue(":StudyDateTime", studyDateTimeValue);
         q3.bindValue(":enrollmentRowID", enrollmentRowID);
         q3.bindValue(":studynum", studynum);
         q3.bindValue(":PatientID", PatientID);
@@ -1885,7 +1893,7 @@ bool archiveIO::ArchiveEEGSeries(int importRowID, QString file) {
 
         QSqlQuery q3;
         q3.prepare(QString("update %1_series set series_datetime = :SeriesDateTime, series_desc = :ProtocolName, series_protocol = :ProtocolName, series_numfiles = :numfiles, series_notes = :importSeriesNotes where %1series_id = :seriesRowID").arg(Modality.toLower()));
-        q3.bindValue(":SeriesDateTime", SeriesDateTime);
+        q3.bindValue(":SeriesDateTime", seriesDateTimeValue);
         q3.bindValue(":ProtocolName", ProtocolName);
         q3.bindValue(":numfiles", numfiles);
         q3.bindValue(":importSeriesNotes", importSeriesNotes);
@@ -1897,7 +1905,7 @@ bool archiveIO::ArchiveEEGSeries(int importRowID, QString file) {
         QSqlQuery q3;
         q3.prepare(QString("insert into %1_series (study_id, series_datetime, series_desc, series_protocol, series_num, series_numfiles, series_notes, series_createdby) values (:studyRowID, :SeriesDateTime, :ProtocolName, :ProtocolName, :SeriesNumber, :numfiles, :importSeriesNotes, 'import')").arg(Modality.toLower()));
         q3.bindValue(":studyRowID", studyRowID);
-        q3.bindValue(":SeriesDateTime", SeriesDateTime);
+        q3.bindValue(":SeriesDateTime", seriesDateTimeValue);
         q3.bindValue(":ProtocolName", ProtocolName);
         q3.bindValue(":SeriesNumber", SeriesNumber);
         q3.bindValue(":numfiles", numfiles);
@@ -2471,7 +2479,7 @@ bool archiveIO::GetSubject(QString subjectMatchCriteria, int existingSubjectID, 
  * @brief Create a subject in the database. Create the UID. This function assumes that this subject does not already exist
  * @param PatientID PatientID, this will become one of the alternate UIDs
  * @param PatientName Subject name. Single string, not broken up into firstname/lastname
- * @param PatientBirthDate Subject date of birth in the form `YYYY-MM-DD`
+ * @param PatientBirthDate Subject date of birth in the form `YYYY-MM-DD`. Blank or `0000-00-00` (unknown) is stored as NULL
  * @param PatientSex Sex, either M,F,O,U
  * @param PatientWeight Subject weight in kilograms
  * @param PatientSize Subject height in meters
@@ -2500,7 +2508,10 @@ bool archiveIO::CreateSubject(QString PatientID, QString PatientName, QString Pa
     QSqlQuery q2;
     q2.prepare(sqlstring);
     q2.bindValue(":patientname",PatientName);
-    q2.bindValue(":patientdob",PatientBirthDate);
+    if ((PatientBirthDate.trimmed() == "") || PatientBirthDate.trimmed().startsWith("0000-00-00"))
+        q2.bindValue(":patientdob", QVariant(QMetaType::fromType<QString>())); /* unknown DOB is NULL */
+    else
+        q2.bindValue(":patientdob",PatientBirthDate);
     q2.bindValue(":patientsex",PatientSex);
     q2.bindValue(":weight",PatientWeight);
     q2.bindValue(":size",PatientSize);

@@ -531,7 +531,7 @@
 			$smoking    = $row['smokingstatus'] ?? '';
 			$firstname  = $row['firstname'] ?? '';
 			$lastname   = $row['lastname'] ?? '';
-			if ($birthdate === '') $birthdate = '0000-00-00';
+			if (($birthdate === '') || ($birthdate === '0000-00-00')) $birthdate = null;   /* unknown */
 
 			/* if a first and/or last name was provided, store it in subjects.name as
 			   'lastname^firstname'; otherwise fall back to the CSV ID */
@@ -1194,7 +1194,7 @@
 							<tr><th>Column</th><th>Description</th></tr>
 						</thead>
 						<tbody>
-							<tr><td><code>birthdate</code></td><td>Format <tt>YYYY-MM-DD</tt> (defaults to <tt>0000-00-00</tt> if omitted)</td></tr>
+							<tr><td><code>birthdate</code></td><td>Format <tt>YYYY-MM-DD</tt> (unknown if omitted)</td></tr>
 							<tr><td><code>education</code></td><td>Possible values: 0 (Unknown) through 8 (Doctoral Degree)</td></tr>
 							<tr><td><code>ethnicity1</code></td><td>Possible values: <tt>hispanic, nothispanic</tt></td></tr>
 							<tr><td><code>ethnicity2</code></td><td>Possible values: <tt>unknown, asian, black, white, indian, islander, mixed, other</tt></td></tr>
