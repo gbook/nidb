@@ -1359,6 +1359,21 @@
 				return array($e);
 		}
 
+		/* observation_surveys.instrument_id_2: this unique key was removed, because it stopped two subjects from
+		   having a survey of the same instrument with the same start date. The upgrade never drops keys itself */
+		$sqlstring = "select index_name from information_schema.statistics where table_schema = ? and table_name = 'observation_surveys' and index_name = 'instrument_id_2' and non_unique = 0 limit 1";
+		$stmt = mysqli_prepare($linki, $sqlstring);
+		mysqli_stmt_bind_param($stmt, 's', $database);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$database]);
+		$row = $result ? mysqli_fetch_row($result) : null;
+		mysqli_stmt_close($stmt);
+		if ($row) {
+			echo "Removing the unique key on <tt class='e'>observation_surveys</tt><br>";
+			$e = SQLQuery("alter table `observation_surveys` drop index `instrument_id_2`", $debug, __FILE__, __LINE__);
+			if ($e != "")
+				return array($e);
+		}
+
 		/* new unique keys: adding one deletes duplicate rows, keeping the oldest. List them first */
 		$uniquekeys = array(
 			'data_dictionary' => array('datadict_id', array('project_id', 'datadict_varname')),

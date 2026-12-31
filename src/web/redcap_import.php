@@ -49,18 +49,12 @@
 	   ------------------------------------------------------------------------------ */
 
 
-	/* Marker for a datetime REDCap could not supply.
+	/* Unknown collection dates are stored as NULL. REDCap does not timestamp records or repeat
+	   instances, so a form with no mapped date field and no survey timestamp has no collection date
+	   at all. Older imports stored '0000-00-00 00:00:00' instead, so lookups match both.
 
-	   observation_surveys.survey_startdate is NOT NULL, and REDCap does not
-	   timestamp records or repeat instances -- so a form with no mapped date field
-	   and no survey timestamp has no collection date at all. This zero date is the
-	   same marker NiDB already uses for an unknown observation date (it is the
-	   DEFAULT on observations.observation_startdate), so "unknown" looks the same
-	   across the schema.
-
-	   Note the bookkeeping columns (entry/create/modify) are always real
-	   timestamps: only the collection date is unknown. */
-	define("REDCAP_UNKNOWN_DATETIME", "0000-00-00 00:00:00");
+	   The bookkeeping columns (entry/create/modify) are always real timestamps: only the collection
+	   date can be unknown. */
 
 
 	/* -------------------------------------------- */
@@ -182,23 +176,30 @@
 	   Returns the survey row ID, -1 in a dry run, or 0 if the insert failed. */
 	function RedCapFindOrCreateSurvey($enrollmentid, $instrumentid, $visit, $instance, $startdate, $itemIds, $dryrun, &$created) {
 		$instanceVal = ($instance === '') ? null : (int)$instance;
-		/* survey_startdate is NOT NULL, so an unresolvable date becomes the
-		   unknown-date marker. The lookup below uses the same value, so a re-run
-		   still matches the survey it created. */
-		$dateVal     = ($startdate === '') ? REDCAP_UNKNOWN_DATETIME : $startdate;
+		$dateVal     = ($startdate === '') ? null : $startdate;
 
 		$idlist = implode(",", array_map('intval', (array)$itemIds));
 		if ($idlist === '')
 			$idlist = '0';
 
+		/* an unknown date matches NULL, or the zero date from older imports, so a re-run finds the survey
+		   it created before */
+		$params = array($enrollmentid, $instrumentid, $visit, $instanceVal);
+		if ($dateVal === null)
+			$dateMatch = "(s.survey_startdate is null or year(s.survey_startdate) = 0)";
+		else {
+			$dateMatch = "s.survey_startdate = ?";
+			$params[] = $dateVal;
+		}
+
 		$sql = "select s.survey_id from observations o
 		        join observation_surveys s on s.survey_id = o.observationsurvey_id
 		        where o.enrollment_id = ? and o.instrumentitem_id in ($idlist) and s.instrument_id = ?
-		          and (s.survey_visit <=> ?) and (s.survey_instance <=> ?) and (s.survey_startdate <=> ?)
+		          and (s.survey_visit <=> ?) and (s.survey_instance <=> ?) and $dateMatch
 		        limit 1";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sql);
-		mysqli_stmt_bind_param($stmt, 'iisis', $enrollmentid, $instrumentid, $visit, $instanceVal, $dateVal);
-		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sql, array($enrollmentid, $instrumentid, $visit, $instanceVal, $dateVal));
+		mysqli_stmt_bind_param($stmt, ($dateVal === null) ? 'iisi' : 'iisis', ...$params);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sql, $params);
 		$row = $result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
 		mysqli_stmt_close($stmt);
 
@@ -236,7 +237,7 @@
 	function RedCapUpsertObservation($enrollmentid, $surveyid, $map, $value, $startdate, $batchid, $dryrun) {
 		/* the collection date may be unknown, but the entry/create/modify stamps
 		   below are always real timestamps */
-		$dateVal = ($startdate === '') ? REDCAP_UNKNOWN_DATETIME : $startdate;
+		$dateVal = ($startdate === '') ? null : $startdate;
 
 		$sql = "select observation_id, observation_value from observations where enrollment_id = ? and instrumentitem_id = ? and (observationsurvey_id <=> ?) limit 1";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sql);

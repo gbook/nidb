@@ -1292,7 +1292,8 @@
 				$data[] = $d;
 				
 				/* quick displayed info */
-				$completedates[] = date('M j, Y', strtotime($row['observation_startdate']));
+				if ((int)substr((string)$row['observation_startdate'], 0, 4) > 0)   /* the date can be unknown */
+					$completedates[] = date('M j, Y', strtotime($row['observation_startdate']));
 				$raters[] = $row['observation_rater'];
 			}
 			$completedDate = htmlspecialchars(implode2(',', array_unique($completedates)));
@@ -1406,7 +1407,8 @@
 						$data[] = $d;
 
 						$collectedSet[strtolower(trim($row['observation_name']))] = true;
-						$completedates[] = date('M j, Y', strtotime($row['observation_startdate']));
+						if ((int)substr((string)$row['observation_startdate'], 0, 4) > 0)   /* the date can be unknown */
+							$completedates[] = date('M j, Y', strtotime($row['observation_startdate']));
 						$raters[] = $row['observation_rater'];
 					}
 					$completedDate = htmlspecialchars(implode2(',', array_unique($completedates)));

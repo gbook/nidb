@@ -2252,7 +2252,7 @@
 		$types = str_repeat('i', count($intIds));
 
 		/* derive survey startdate from the earliest non-zero observation_startdate */
-		$sqlstring = "select min(case when observation_startdate = '0000-01-01 00:00:00' or observation_startdate is null then null else observation_startdate end) as min_date from observations where observation_id in ($placeholders)";
+		$sqlstring = "select min(case when observation_startdate is null or year(observation_startdate) = 0 then null else observation_startdate end) as min_date from observations where observation_id in ($placeholders)";
 		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
 		mysqli_stmt_bind_param($stmt, $types, ...$intIds);
 		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $intIds);

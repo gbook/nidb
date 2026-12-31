@@ -1220,10 +1220,7 @@
 					
 					$observationvalue = $rowA['observation_value'];
 					
-					$dob = date_create($subj['dob']);
-					$eventdate = date_create($rowA['observation_startdate']);
-					$diff = date_diff($eventdate, $dob);
-					$age = $diff->format("%a")/365.25;
+					$age = AgeOnDate($subj['dob'], $rowA['observation_startdate']);
 					
 					/* need to add the demographic info to every row */
 					$t[$row]['UID'] = $subj['uid'];
@@ -1321,10 +1318,7 @@
 
 						$interventionvalue = $rowA['intervention_value'];
 						
-						$dob = date_create($subj['dob']);
-						$eventdate = date_create($rowA['startdate']);
-						$diff = date_diff($eventdate, $dob);
-						$age = $diff->format("%a")/365.25;
+						$age = AgeOnDate($subj['dob'], $rowA['startdate']);
 						
 						/* need to add the demographic info to every row */
 						$t[$row]['UID'] = $subj['uid'];
@@ -1794,10 +1788,7 @@
 
 						$interventionvalue = $rowA['intervention_value'];
 						
-						$dob = date_create($subj['dob']);
-						$eventdate = date_create($rowA['startdate']);
-						$diff = date_diff($eventdate, $dob);
-						$age = $diff->format("%a")/365.25;
+						$age = AgeOnDate($subj['dob'], $rowA['startdate']);
 						
 						/* need to add the demographic info to every row */
 						$t[$row]['UID'] = $subj['uid'];
@@ -1967,6 +1958,23 @@
 		$time2 = strtotime($datetime2);
 		
 		return round(abs($time1 - $time2) / 60,1);
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- AgeOnDate -------------------------- */
+	/* -------------------------------------------- */
+	/* returns the age in years on $date, or '' if the birth date or the date is unknown (blank or zero) */
+	function AgeOnDate($dob, $date) {
+		foreach (array($dob, $date) as $d) {
+			if ((int)substr((string)$d, 0, 4) < 1)
+				return '';
+		}
+		$dob = date_create($dob);
+		$date = date_create($date);
+		if (!$dob || !$date)
+			return '';
+		return date_diff($date, $dob)->format("%a")/365.25;
 	}
 
 

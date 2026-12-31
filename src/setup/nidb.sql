@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost
--- Generation Time: Dec 31, 2026 at 04:14 PM
+-- Generation Time: Dec 31, 2026 at 04:39 PM
 -- Server version: 10.5.29-MariaDB
 -- PHP Version: 8.3.33
 
@@ -2140,7 +2140,7 @@ CREATE TABLE `observations` (
   `observation_rater` varchar(50) DEFAULT NULL,
   `observation_value` text NOT NULL,
   `observation_fileid` int(11) DEFAULT NULL COMMENT 'fileRowID for item types: image, csv',
-  `observation_startdate` datetime DEFAULT '0000-00-00 00:00:00' COMMENT 'Stored as UTC',
+  `observation_startdate` datetime DEFAULT NULL COMMENT 'Stored as UTC',
   `observation_enddate` datetime DEFAULT NULL,
   `observation_tz_offset` varchar(6) DEFAULT NULL,
   `observation_duration` int(11) DEFAULT NULL COMMENT 'duration in seconds',
@@ -2171,7 +2171,7 @@ CREATE TABLE `observation_meta` (
 CREATE TABLE `observation_surveys` (
   `survey_id` bigint(20) NOT NULL,
   `instrument_id` int(11) DEFAULT NULL,
-  `survey_startdate` datetime NOT NULL,
+  `survey_startdate` datetime DEFAULT NULL,
   `survey_enddate` datetime DEFAULT NULL,
   `survey_notes` text DEFAULT NULL,
   `survey_visit` text DEFAULT NULL,
@@ -4619,8 +4619,8 @@ ALTER TABLE `observation_meta`
 --
 ALTER TABLE `observation_surveys`
   ADD PRIMARY KEY (`survey_id`),
-  ADD UNIQUE KEY `instrument_id_2` (`instrument_id`,`survey_startdate`),
-  ADD KEY `instrument_id` (`instrument_id`);
+  ADD KEY `instrument_id` (`instrument_id`),
+  ADD KEY `instrument_startdate` (`instrument_id`,`survey_startdate`);
 
 --
 -- Indexes for table `ot_series`
