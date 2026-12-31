@@ -50,7 +50,7 @@
 	/* ----- setup variables ----- */
 	/* mutating actions require POST + CSRF token. setcurrentproject only sets a session navigation
 	   preference and stays a GET link, by decision */
-	$action = GetSafeAction(array("addrelation", "changeproject", "newstudy", "newstudyfromtemplate", "newstudygroupfromtemplate", "delete", "undelete", "obliterate", "enroll", "update", "add"));
+	$action = GetSafeAction(array("addrelation", "removerelation", "changeproject", "newstudy", "newstudyfromtemplate", "newstudygroupfromtemplate", "delete", "undelete", "obliterate", "enroll", "update", "add"));
 	$id = (int)GetVariable("id");
 	$subjectid = (int)GetVariable("subjectid");
 	$selectedid = (int)GetVariable("selectedid");
@@ -88,6 +88,7 @@
 	$uid2 = GetVariable("uid2");
 	$relation = GetVariable("relation");
 	$makesymmetric = GetVariable("makesymmetric");
+	$relationid = (int)GetVariable("relationid");
 	$ids = GetVariable("ids");
 	$modality = GetVariable("modality");
 	$returnpage = GetVariable("returnpage");
@@ -113,6 +114,12 @@
 		case 'addrelation':
 			ob_start();
 			AddRelation($id, $uid2, $relation, $makesymmetric);
+			$_SESSION['flash'] = ob_get_clean();
+			RedirectTo("subjects.php?id=$id");
+			break;
+		case 'removerelation':
+			ob_start();
+			RemoveRelation($id, $relationid);
 			$_SESSION['flash'] = ob_get_clean();
 			RedirectTo("subjects.php?id=$id");
 			break;
@@ -400,8 +407,9 @@
 		}
 
 		/* non-PHI subject information: Edit permission (data or PHI) on any of the subject's projects */
-		$cols = array("gender = ?", "guid = ?");
-		$params = array($gender, $guid);
+		if (!in_array($smokingstatus, array('unknown', 'never', 'current', 'past'), true)) $smokingstatus = '';
+		$cols = array("gender = ?", "guid = ?", "smoking_status = ?");
+		$params = array($gender, $guid, $smokingstatus);
 
 		/* PHI/demographics: only with Edit PHI. Otherwise the existing values are left unchanged */
 		if ($sp['modifyphi']) {
@@ -605,27 +613,82 @@
 			Error("You do not have permission to edit subject " . htmlspecialchars($uid2));
 		}
 		else {
-			/* insert the primary relation */
-			$sqlstring = "insert into subject_relation (subjectid1, subjectid2, relation) values (?, ?, ?)";
-			$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-			mysqli_stmt_bind_param($stmt, 'iis', $id, $id2, $relation);
-			MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id, $id2, $relation]);
-			mysqli_stmt_close($stmt);
-			
+			$added = InsertRelation($id, $id2, $relation);
 			if ($makesymmetric) {
 				/* insert the corresponding relation */
-				$symrelation = $symrelations[$relation];
-				$sqlstring = "insert into subject_relation (subjectid1, subjectid2, relation) values (?, ?, ?)";
-				$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
-				mysqli_stmt_bind_param($stmt, 'iis', $id2, $id, $symrelation);
-				MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id2, $id, $symrelation]);
-				mysqli_stmt_close($stmt);
+				$added = InsertRelation($id2, $id, $symrelations[$relation]) || $added;
 			}
-			Notice("Relation added");
+			if ($added)
+				Notice("Relation added");
+			else
+				Notice("This relation already exists");
 		}
 	}
 
 	
+	/* -------------------------------------------- */
+	/* ------- InsertRelation --------------------- */
+	/* -------------------------------------------- */
+	/* adds "$id1 is the $relation of $id2". Returns false if that relation already exists */
+	function InsertRelation($id1, $id2, $relation) {
+		$sqlstring = "select subjectrelation_id from subject_relation where subjectid1 = ? and subjectid2 = ? and relation = ? limit 1";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'iis', $id1, $id2, $relation);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id1, $id2, $relation]);
+		$exists = (mysqli_num_rows($result) > 0);
+		mysqli_stmt_close($stmt);
+		if ($exists)
+			return false;
+
+		$sqlstring = "insert into subject_relation (subjectid1, subjectid2, relation) values (?, ?, ?)";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'iis', $id1, $id2, $relation);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$id1, $id2, $relation]);
+		mysqli_stmt_close($stmt);
+		return true;
+	}
+
+
+	/* -------------------------------------------- */
+	/* ------- RemoveRelation --------------------- */
+	/* -------------------------------------------- */
+	/* removes one of subject $id's relations, any duplicates of it, and the matching relation on the
+	   other subject. As when adding, the user needs edit permission on both subjects */
+	function RemoveRelation($id, $relationid) {
+		if (!ValidID($id,'Subject ID')) { return; }
+		$id = (int)$id;
+		$relationid = (int)$relationid;
+
+		$sqlstring = "select subjectid2, relation from subject_relation where subjectrelation_id = ? and subjectid1 = ?";
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'ii', $relationid, $id);
+		$result = MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, [$relationid, $id]);
+		$row = mysqli_fetch_array($result, MYSQLI_ASSOC);
+		mysqli_stmt_close($stmt);
+		if (!$row) {
+			Error("Relation not found");
+			return;
+		}
+		$id2 = (int)$row['subjectid2'];
+		$relation = (string)$row['relation'];
+
+		if ((!GetSubjectPermissions($id)['canedit']) || (!GetSubjectPermissions($id2)['canedit'])) {
+			Error("You need permission to edit both subjects to remove this relation");
+			return;
+		}
+
+		$symrelations = array("parent" => "child", "child" => "parent");
+		$symrelation = $symrelations[$relation] ?? $relation;
+		$sqlstring = "delete from subject_relation where (subjectid1 = ? and subjectid2 = ? and relation = ?) or (subjectid1 = ? and subjectid2 = ? and relation = ?)";
+		$params = [$id, $id2, $relation, $id2, $id, $symrelation];
+		$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
+		mysqli_stmt_bind_param($stmt, 'iisiis', ...$params);
+		MySQLiBoundQuery($stmt, __FILE__, __LINE__, $sqlstring, $params);
+		mysqli_stmt_close($stmt);
+		Notice("Relation removed");
+	}
+
+
 	/* -------------------------------------------- */
 	/* ------- CreateNewStudy --------------------- */
 	/* -------------------------------------------- */
@@ -633,6 +696,12 @@
 		$enrollmentid = (int)$enrollmentid;
 		$projectid = CanCreateStudy($enrollmentid, $id);
 		if ($projectid == 0) { return; }
+
+		/* the modality is used as part of a table name */
+		if (!IsNiDBModality($modality)) {
+			Error("Invalid modality [" . htmlspecialchars((string)$modality) . "]");
+			return;
+		}
 
 		/* insert a new row into the studies table. parsedicom or the user will populate the info later */
 		$study_num = GetNextStudyNum($id);
@@ -1122,9 +1191,9 @@
 				<h2 class="ui header">
 					<i class="exclamation circle icon"></i>
 					<div class="content">
-						Are you absolutely sure you want to delete this subject?
+						Are you sure you want to mark this subject as inactive?
 						<div class="sub header">
-							This will delete all of the subject demographics and studies listed below
+							No data is deleted. The subject and the studies listed below are kept, and an admin can undelete the subject later
 						</div>
 					</div>
 				</h2>
@@ -1280,7 +1349,7 @@
 						<?=CSRFTokenField()?>
 						<input type="hidden" name="action" value="delete">
 						<input type="hidden" name="id" value="<?=$id?>">
-						<input type="submit" class="ui red button" value="Yes, delete it">
+						<input type="submit" class="ui red button" value="Yes, mark as inactive">
 					</form>
 				</div>
 			</div>
@@ -1414,6 +1483,10 @@
 			<tr>
 				<td class="label">Marital Status</td>
 				<td class="value"><?=($editphi ? $h($maritalstatus) : $unchanged)?></td>
+			</tr>
+			<tr>
+				<td class="label">Smoking Status</td>
+				<td class="value"><?=$h($smokingstatus)?></td>
 			</tr>
 			<tr>
 				<td class="label">GUID</td>
@@ -1809,6 +1882,17 @@
 									?>
 									<tr>
 										<td><?=htmlspecialchars($uid)?> is the <b><?=htmlspecialchars($relation)?></b> of <a href="subjects.php?id=<?=$subjectid2?>"><?=htmlspecialchars($uid2 ?? '')?></a></td>
+										<? if ($sp['canedit']) { ?>
+										<td class="right aligned">
+											<form method="post" action="subjects.php" style="display: inline" onsubmit="return confirm('Remove this relation from both subjects?')">
+												<?=CSRFTokenField()?>
+												<input type="hidden" name="action" value="removerelation">
+												<input type="hidden" name="id" value="<?=$id?>">
+												<input type="hidden" name="relationid" value="<?=(int)$row['subjectrelation_id']?>">
+												<button class="ui mini basic red button" type="submit">Remove</button>
+											</form>
+										</td>
+										<? } ?>
 									</tr>
 									<?
 								}
@@ -2439,7 +2523,7 @@
 	/* PHI fields are editable with Edit PHI, read-only with View PHI, and otherwise replaced by the
 	   'no view permissions' box. Per-enrollment IDs follow the Data permissions of that project */
 	function DisplaySubjectForm($type, $id) {
-		$uid = $firstname = $lastname = $dob = $gender = $ethnicity1 = $ethnicity2 = $handedness = $education = $phone1 = $email = $maritalstatus = $guid = "";
+		$uid = $firstname = $lastname = $dob = $gender = $ethnicity1 = $ethnicity2 = $handedness = $education = $phone1 = $email = $maritalstatus = $smokingstatus = $guid = "";
 		$cancontact = 0;
 		$enrollments = array();
 		$noperm = NoViewPermission();
@@ -2471,6 +2555,7 @@
 			$uid = $row['uid'];
 			$gender = $row['gender'];
 			$guid = $row['guid'];
+			$smokingstatus = $row['smoking_status'];
 			/* don't load PHI the user can't see, so it can't end up in the page */
 			if ($viewphi) {
 				$nameparts = explode("^", $row['name']);
@@ -2659,7 +2744,7 @@
 				</div>
 			</div>
 
-			<div class="three fields">
+			<div class="four fields">
 				<div class="field">
 					<label>Handedness</label>
 					<div class="field">
@@ -2709,6 +2794,18 @@
 							<option value="widowed" <? if ($maritalstatus == "widowed") echo "selected"; ?>>Widowed</option>
 						</select>
 						<? } else { echo $noperm; } ?>
+					</div>
+				</div>
+				<div class="field">
+					<label>Smoking Status</label>
+					<div class="field">
+						<select name="smokingstatus">
+							<option value="" <? if ($smokingstatus == "") echo "selected"; ?>>(Select a status)</option>
+							<option value="unknown" <? if ($smokingstatus == "unknown") echo "selected"; ?>>Unknown</option>
+							<option value="never" <? if ($smokingstatus == "never") echo "selected"; ?>>Never</option>
+							<option value="current" <? if ($smokingstatus == "current") echo "selected"; ?>>Current</option>
+							<option value="past" <? if ($smokingstatus == "past") echo "selected"; ?>>Past</option>
+						</select>
 					</div>
 				</div>
 			</div>
@@ -2793,6 +2890,7 @@
 	function DisplaySubjectList($searchuid, $searchaltuid, $searchname, $searchgender, $searchdob, $searchactive) {
 		ShowFlashMessage();
 		$noperm = NoViewPermission();
+		$issiteadmin = (bool)($GLOBALS['issiteadmin'] ?? false);
 		$h = function($v) { return htmlspecialchars((string)$v); };
 	?>
 	<div class="ui two column grid">
@@ -2817,7 +2915,9 @@
 				<th>Active?</th>
 				<th>Activity date</th>
 				<th>&nbsp;</th>
+				<? if ($issiteadmin) { ?>
 				<th>&nbsp;</th>
+				<? } ?>
 			</tr>
 		</thead>
 		<script type="text/javascript">
@@ -2891,6 +2991,9 @@
 				<td>
 					<div class="ui primary button" onclick="document.subjectlist.action='subjects.php';document.subjectlist.action.value='search'; document.subjectlist.submit();">Search</div>
 				</td>
+				<? if ($issiteadmin) { ?>
+				<td>&nbsp;</td>
+				<? } ?>
 			</tr>
 			
 			<?
@@ -2899,14 +3002,14 @@
 				if ( ($searchuid == "") && ($searchaltuid == "") && ($searchname == "") && ($searchgender == "") && ($searchdob == "") ) {
 					?>
 						<tr>
-							<td colspan="11" align="center" style="color: #555555; padding:8px; font-size:10pt">
+							<td colspan="<?=($issiteadmin ? 11 : 10)?>" align="center" style="color: #555555; padding:8px; font-size:10pt">
 								No search criteria specified
 							</td>
 						</tr>
 					<?
 				}
 				else {
-					$sqlstring = "select a.* from subjects a left join subject_altuid b on a.subject_id = b.subject_id left join enrollment c on a.subject_id = c.subject_id left join studies f on c.enrollment_id = f.enrollment_id where a.uid like ?";
+					$sqlstring = "select * from subjects where subject_id in (select a.subject_id from subjects a left join subject_altuid b on a.subject_id = b.subject_id left join enrollment c on a.subject_id = c.subject_id left join studies f on c.enrollment_id = f.enrollment_id where a.uid like ?";
 					$params = array("%$searchuid%");
 					if ($searchaltuid != "") {
 						$sqlstring .= " and (b.altuid like ? or b.altuid = sha1(?) or b.altuid = sha1(upper(?)) or b.altuid = sha1(lower(?)) or f.study_alternateid = ? or f.study_alternateid like ? or f.study_alternateid = sha1(?) or f.study_alternateid = sha1(upper(?)) or f.study_alternateid = sha1(lower(?)))";
@@ -2921,7 +3024,7 @@
 					}
 					if ($searchgender != "") { $sqlstring .= " and a.`gender` like ?"; $params[] = "%$searchgender%"; }
 					if ($searchdob != "") { $sqlstring .= " and a.`birthdate` like ?"; $params[] = "%$searchdob%"; }
-					$sqlstring .= " and a.isactive = ? group by a.uid order by a.name asc";
+					$sqlstring .= " and a.isactive = ?) order by name asc";
 					$params[] = (int)$searchactive;
 
 					$stmt = mysqli_prepare($GLOBALS['linki'], $sqlstring);
@@ -3000,7 +3103,7 @@
 							<td><?=($sp['hasaccess'] ? ($isactive ? "&#x2713;" : "") : $noperm)?></td>
 							<td><?=($sp['hasaccess'] ? $lastupdate : $noperm)?></td>
 							<td></td>
-							<? if ($GLOBALS['issiteadmin']) { ?>
+							<? if ($issiteadmin) { ?>
 							<td style="background-color: Lavender">
 								<input type="checkbox" name="ids[]" value="<?=$id?>" data-uid="<?=$h($uid)?>">
 							</td>
@@ -3046,7 +3149,7 @@
 			</form>
 			
 			<div class="right menu">
-				<? if ($GLOBALS['issiteadmin']) {?>
+				<? if ($issiteadmin) {?>
 				<a class="item" style="background-color: Lavender" title="Remove all database entries for the subject and move their data to a /deleted directory" onclick="ObliterateSelectedSubjects(); return false;">Obliterate Subjects</a>
 				<? } ?>
 			</div>
